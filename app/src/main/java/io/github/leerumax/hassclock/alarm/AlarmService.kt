@@ -1,5 +1,6 @@
 package io.github.leerumax.hassclock.alarm
 
+import io.github.leerumax.hassclock.compat.Compat
 import io.github.leerumax.hassclock.media.MaArtContext
 import io.github.leerumax.hassclock.media.NowPlaying
 import io.github.leerumax.hassclock.media.NowPlayingTracker
@@ -23,7 +24,6 @@ import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
 import android.os.PowerManager
-import android.os.VibrationEffect
 import android.os.Vibrator
 import android.os.VibratorManager
 import android.provider.MediaStore
@@ -1035,7 +1035,7 @@ class AlarmService : Service() {
         }
         vibrator = v
         runCatching {
-            v.vibrate(VibrationEffect.createWaveform(longArrayOf(0, 600, 500, 600, 900), 0))
+            Compat.vibrateWaveform(v, longArrayOf(0, 600, 500, 600, 900), 0)
         }
     }
 
@@ -1052,7 +1052,7 @@ class AlarmService : Service() {
         wifiLock = null
         wakeLock?.let { if (it.isHeld) it.release() }
         wakeLock = null
-        stopForeground(STOP_FOREGROUND_REMOVE)
+        Compat.stopForegroundRemove(this)
         runCatching {
             val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
             nm.cancel(NOTIF_ID)
@@ -1073,23 +1073,23 @@ class AlarmService : Service() {
 
     private fun ensureChannel() {
         val lctx = LocaleHelper.localizedContext(this)
-        val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-        val ch = NotificationChannel(CHANNEL_ID, lctx.getString(R.string.notif_channel_alarms), NotificationManager.IMPORTANCE_HIGH).apply {
-            setSound(null, null)
-            enableVibration(false)
-            lockscreenVisibility = Notification.VISIBILITY_PUBLIC
-            setBypassDnd(true)
+        Compat.createChannel(this) {
+            NotificationChannel(CHANNEL_ID, lctx.getString(R.string.notif_channel_alarms), NotificationManager.IMPORTANCE_HIGH).apply {
+                setSound(null, null)
+                enableVibration(false)
+                lockscreenVisibility = Notification.VISIBILITY_PUBLIC
+                setBypassDnd(true)
+            }
         }
-        nm.createNotificationChannel(ch)
         // Same notification once the ringing screen is visible: no heads-up banner.
-        nm.createNotificationChannel(
+        Compat.createChannel(this) {
             NotificationChannel(QUIET_CHANNEL_ID, lctx.getString(R.string.notif_channel_alarm_active), NotificationManager.IMPORTANCE_LOW).apply {
                 setSound(null, null)
                 enableVibration(false)
                 setShowBadge(false)
                 lockscreenVisibility = Notification.VISIBILITY_PUBLIC
             }
-        )
+        }
     }
 
     /**
@@ -1140,17 +1140,23 @@ class AlarmService : Service() {
         val title = alarm.label.ifBlank { alarm.formattedTime() }
         val subtitle = "${alarm.formattedTime()} • $activeSpeakerInfo"
 
-        // Once the ringing screen is visible: quiet channel, no full-screen intent -> no heads-up banner.
+        // Once the ringing screen is visible: quiet channel (low priority before Android 8), no
+        // full-screen intent -> no heads-up banner.
         val quiet = ringingScreenShown
-        val b = Notification.Builder(this, if (quiet) QUIET_CHANNEL_ID else CHANNEL_ID)
+        val b = if (quiet) {
+            Compat.notificationBuilder(this, QUIET_CHANNEL_ID, NotificationManager.IMPORTANCE_LOW)
+        } else {
+            Compat.notificationBuilder(this, CHANNEL_ID, NotificationManager.IMPORTANCE_HIGH)
+        }
             .setSmallIcon(R.drawable.ic_notif_alarm)
+            .setVisibility(Notification.VISIBILITY_PUBLIC)
             .setContentTitle(title)
             .setContentText(subtitle)
             .setCategory(Notification.CATEGORY_ALARM)
             .setOngoing(true)
             .setOnlyAlertOnce(true)
             .setContentIntent(fullPi)
-            .addAction(Notification.Action.Builder(null, lctx.getString(R.string.common_stop), dismissPi).build())
+            .addAction(Compat.action(lctx.getString(R.string.common_stop), dismissPi))
 
         // Full-screen intent only while the ringing screen is not shown yet (it is what brings the
         // screen up when the device is locked / the activity could not be started directly).
@@ -1158,7 +1164,7 @@ class AlarmService : Service() {
 
         if (alarm.snoozeEnabled) {
             b.addAction(
-                Notification.Action.Builder(null, lctx.getString(R.string.notif_action_snooze_min, alarm.snoozeMinutes), snoozePi).build()
+                Compat.action(lctx.getString(R.string.notif_action_snooze_min, alarm.snoozeMinutes), snoozePi)
             )
         }
         return b.build()
