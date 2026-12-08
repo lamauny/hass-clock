@@ -465,12 +465,14 @@ class AlarmService : Service() {
         val bt = bluetoothOutputForAlarm()
         if (bt != null) showBluetoothLabel(alarm, bt)
         setPhoneAlarmVolume(alarm, bt)
+        var prepared = false
         val started = runCatching {
             val mp = MediaPlayer().apply {
                 setAudioAttributes(phoneAudioAttributes(bt, AudioAttributes.CONTENT_TYPE_MUSIC))
                 routeTo(this, bt)
                 setDataSource(streamUrl)
                 setOnPreparedListener { ready ->
+                    prepared = true
                     if (currentAlarm?.id != alarm.id) {
                         runCatching { ready.release() }
                         return@setOnPreparedListener
@@ -499,14 +501,21 @@ class AlarmService : Service() {
             return
         }
 
-        // 8-second stream watchdog: if stream did not start playing (dead URL or no mobile data), fall back to ringtone
-        handler.postDelayed({
-            if (currentAlarm?.id != alarm.id) return@postDelayed
+        // 8-second stream watchdog: if stream did not start playing (dead URL or no mobile data), fall back to ringtone.
+        // API 22 backport: Android 5.x/6.x buffer much longer before prepare() completes, so a stream that is
+        // still preparing (connected, no error yet) gets one extra grace period instead of being cut immediately.
+        val mpAtStart = player
+        fun checkStream(allowGrace: Boolean) {
+            if (currentAlarm?.id != alarm.id || player !== mpAtStart) return
             val playing = runCatching { player?.isPlaying == true }.getOrDefault(false)
-            if (!playing) {
+            if (playing) return
+            if (allowGrace && !prepared && Build.VERSION.SDK_INT < Build.VERSION_CODES.N) {
+                handler.postDelayed({ checkStream(allowGrace = false) }, STREAM_PREPARE_GRACE_MS)
+            } else {
                 triggerLocalFallback(alarm, "fallback")
             }
-        }, 8_000L)
+        }
+        handler.postDelayed({ checkStream(allowGrace = true) }, 8_000L)
     }
 
     private fun startOnSpotifyConnect(
@@ -1171,6 +1180,8 @@ class AlarmService : Service() {
     }
 
     companion object {
+        /** Extra wait for a stream still buffering on API < 24 (backport), after the 8 s watchdog. */
+        private const val STREAM_PREPARE_GRACE_MS = 12_000L
         private const val TAG = "HassClock"
         const val CHANNEL_ID = "hassclock_alarms"
         const val QUIET_CHANNEL_ID = "hassclock_alarm_active"
