@@ -1,5 +1,6 @@
 package io.github.leerumax.hassclock.alarm
 
+import io.github.leerumax.hassclock.compat.LegacyStreamPlayer
 import io.github.leerumax.hassclock.compat.Compat
 import io.github.leerumax.hassclock.media.MaArtContext
 import io.github.leerumax.hassclock.media.NowPlaying
@@ -51,6 +52,8 @@ class AlarmService : Service() {
     private var wakeLock: PowerManager.WakeLock? = null
     private var wifiLock: WifiManager.WifiLock? = null
     private var player: MediaPlayer? = null
+    /** API < 24 only: ExoPlayer-based stream player (see compat/LegacyStreamPlayer). */
+    private var streamPlayer: LegacyStreamPlayer? = null
     private var toneGenerator: ToneGenerator? = null
     private var vibrator: Vibrator? = null
     private var buttonListener: HaButtonListener? = null
@@ -465,14 +468,16 @@ class AlarmService : Service() {
         val bt = bluetoothOutputForAlarm()
         if (bt != null) showBluetoothLabel(alarm, bt)
         setPhoneAlarmVolume(alarm, bt)
-        var prepared = false
+        if (LegacyStreamPlayer.isNeeded) {
+            playStreamLegacy(streamUrl, alarm)
+            return
+        }
         val started = runCatching {
             val mp = MediaPlayer().apply {
                 setAudioAttributes(phoneAudioAttributes(bt, AudioAttributes.CONTENT_TYPE_MUSIC))
                 routeTo(this, bt)
                 setDataSource(streamUrl)
                 setOnPreparedListener { ready ->
-                    prepared = true
                     if (currentAlarm?.id != alarm.id) {
                         runCatching { ready.release() }
                         return@setOnPreparedListener
@@ -501,21 +506,52 @@ class AlarmService : Service() {
             return
         }
 
-        // 8-second stream watchdog: if stream did not start playing (dead URL or no mobile data), fall back to ringtone.
-        // API 22 backport: Android 5.x/6.x buffer much longer before prepare() completes, so a stream that is
-        // still preparing (connected, no error yet) gets one extra grace period instead of being cut immediately.
-        val mpAtStart = player
-        fun checkStream(allowGrace: Boolean) {
-            if (currentAlarm?.id != alarm.id || player !== mpAtStart) return
+        // 8-second stream watchdog: if stream did not start playing (dead URL or no mobile data), fall back to ringtone
+        handler.postDelayed({
+            if (currentAlarm?.id != alarm.id) return@postDelayed
             val playing = runCatching { player?.isPlaying == true }.getOrDefault(false)
-            if (playing) return
-            if (allowGrace && !prepared && Build.VERSION.SDK_INT < Build.VERSION_CODES.N) {
-                handler.postDelayed({ checkStream(allowGrace = false) }, STREAM_PREPARE_GRACE_MS)
-            } else {
+            if (!playing) {
                 triggerLocalFallback(alarm, "fallback")
             }
+        }, 8_000L)
+    }
+
+    /** Android 5.x/6.x path of [playStreamUrlOnPhone]: ExoPlayer + OkHttp instead of MediaPlayer. */
+    private fun playStreamLegacy(streamUrl: String, alarm: Alarm) {
+        val startGain = if (alarm.fadeInSeconds > 0) 0.1f else 1.0f
+        val sp = runCatching {
+            LegacyStreamPlayer(
+                context = this,
+                url = streamUrl,
+                usage = androidx.media3.common.C.USAGE_ALARM,
+                startVolume = startGain,
+                onStarted = {
+                    if (currentAlarm?.id == alarm.id && alarm.fadeInSeconds > 0) {
+                        val steps = 20
+                        val stepMs = (alarm.fadeInSeconds * 1000L) / steps
+                        for (i in 1..steps) {
+                            handler.postDelayed({
+                                val gain = 0.1f + 0.9f * (i.toFloat() / steps)
+                                streamPlayer?.setVolume(gain)
+                            }, i * stepMs)
+                        }
+                    }
+                },
+                onFailed = {
+                    if (currentAlarm?.id == alarm.id) triggerLocalFallback(alarm, "stream fallback")
+                },
+            )
+        }.getOrNull()
+        if (sp == null) {
+            triggerLocalFallback(alarm, "fallback")
+            return
         }
-        handler.postDelayed({ checkStream(allowGrace = true) }, 8_000L)
+        streamPlayer = sp
+        // Same safety net as the MediaPlayer path, a bit longer: live streams buffer slower on old devices.
+        handler.postDelayed({
+            if (currentAlarm?.id != alarm.id || streamPlayer !== sp) return@postDelayed
+            if (!sp.isPlaying) triggerLocalFallback(alarm, "fallback")
+        }, 15_000L)
     }
 
     private fun startOnSpotifyConnect(
@@ -729,7 +765,7 @@ class AlarmService : Service() {
 
         // 12-second safety watchdog: verify Spotify actually started playing audio, else trigger ringtone
         handler.postDelayed({
-            if (currentAlarm?.id != alarm.id || player != null) return@postDelayed
+            if (currentAlarm?.id != alarm.id || player != null || streamPlayer != null) return@postDelayed
             if (am.isMusicActive) return@postDelayed
             val spDev = playingSpotifyDeviceId
             if (spDev != null && store.current.spotifyConfig.isConnected) {
@@ -737,7 +773,7 @@ class AlarmService : Service() {
                     val active = SpotifyClient.isActivelyPlaying(store.current.spotifyConfig) { u ->
                         store.updateSpotifyConfig { u }
                     }
-                    if (!active && !am.isMusicActive && currentAlarm?.id == alarm.id && player == null) {
+                    if (!active && !am.isMusicActive && currentAlarm?.id == alarm.id && player == null && streamPlayer == null) {
                         triggerLocalFallback(alarm, "Spotify fallback")
                     }
                 }
@@ -755,7 +791,7 @@ class AlarmService : Service() {
      */
     private fun scheduleExternalPlaybackWatchdog(alarm: Alarm, isHaSpeaker: Boolean) {
         handler.postDelayed({
-            if (currentAlarm?.id != alarm.id || player != null) return@postDelayed
+            if (currentAlarm?.id != alarm.id || player != null || streamPlayer != null) return@postDelayed
             io.execute {
                 val store = ClockStore.get(this)
                 val actuallyPlaying = if (isHaSpeaker) {
@@ -941,6 +977,8 @@ class AlarmService : Service() {
             player?.release()
         }
         player = null
+        streamPlayer?.release()
+        streamPlayer = null
         fadeGeneration++
         restoreMusicVolume()
         runCatching {
@@ -1180,8 +1218,6 @@ class AlarmService : Service() {
     }
 
     companion object {
-        /** Extra wait for a stream still buffering on API < 24 (backport), after the 8 s watchdog. */
-        private const val STREAM_PREPARE_GRACE_MS = 12_000L
         private const val TAG = "HassClock"
         const val CHANNEL_ID = "hassclock_alarms"
         const val QUIET_CHANNEL_ID = "hassclock_alarm_active"
