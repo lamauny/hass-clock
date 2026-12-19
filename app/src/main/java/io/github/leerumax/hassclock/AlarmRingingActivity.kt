@@ -226,12 +226,17 @@ class AlarmRingingActivity : ComponentActivity() {
                                 haButtonLabel = haButtonLabel,
                             )
                             BoxWithConstraints(
-                                modifier = Modifier.weight(1f).fillMaxWidth().padding(vertical = 16.dp),
+                                modifier = Modifier.weight(1f).fillMaxWidth().padding(vertical = 8.dp),
                                 contentAlignment = Alignment.Center,
                             ) {
-                                // Leave ~150 dp under the cover for title (2 lines) / artist / album / speaker chip.
-                                // Below 56 dp the cover is hidden and only the text is shown (very small screens).
-                                val art = minOf(this.maxWidth * 0.78f, this.maxHeight - 150.dp).coerceIn(0.dp, 320.dp)
+                                // Cover as large as possible: full width, height minus the text lines actually
+                                // shown under it (16 dp gap + title on up to 2 lines + artist + album + speaker
+                                // chip), capped at 480 dp. Below 56 dp it is hidden (very small screens).
+                                val textReserve = 16.dp + 60.dp +
+                                    (if (player.info.artist.isNotBlank()) 24.dp else 0.dp) +
+                                    (if (player.info.album.isNotBlank()) 20.dp else 0.dp) +
+                                    (if (player.speakerLabel.isNotBlank()) 40.dp else 0.dp)
+                                val art = minOf(this.maxWidth, this.maxHeight - textReserve).coerceIn(0.dp, 480.dp)
                                 PlayerCard(player, artSize = art, horizontal = false)
                             }
                             controls(false, 64.dp)
