@@ -118,6 +118,8 @@ class AlarmService : Service() {
 
         ensureChannel()
         startForeground(NOTIF_ID, buildRingingNotification(alarm))
+        // Re-ring after a snooze while the service is still alive: drop the previous quiet notification.
+        runCatching { (getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager).cancel(QUIET_NOTIF_ID) }
 
         val haCfg = store.current.haConfig
         if (snoozeCount == 0 && alarm.skipConditionEntityId.isNotBlank() && alarm.skipConditionValue.isNotBlank() && haCfg.isConfigured) {
@@ -444,7 +446,7 @@ class AlarmService : Service() {
         activeSpeakerInfo = label
         runCatching {
             val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-            nm.notify(NOTIF_ID, buildRingingNotification(alarm))
+            nm.notify(if (ringingScreenShown) QUIET_NOTIF_ID else NOTIF_ID, buildRingingNotification(alarm))
         }
         runCatching {
             sendBroadcast(Intent(ACTION_SPEAKER_LABEL_UPDATED).setPackage(packageName).putExtra(EXTRA_SPEAKER_LABEL, label))
@@ -974,6 +976,11 @@ class AlarmService : Service() {
         wakeLock?.let { if (it.isHeld) it.release() }
         wakeLock = null
         stopForeground(STOP_FOREGROUND_REMOVE)
+        runCatching {
+            val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+            nm.cancel(NOTIF_ID)
+            nm.cancel(QUIET_NOTIF_ID)
+        }
         stopSelf()
     }
 
@@ -1016,9 +1023,12 @@ class AlarmService : Service() {
         val alarm = currentAlarm ?: return false
         if (ringingScreenShown) return true
         ringingScreenShown = true
+        // Updating the same notification to a quiet channel is not enough: the full-screen-intent
+        // heads-up is "sticky" and many devices keep it pinned on top. Move the foreground
+        // notification to a new id instead, then cancel the old one: the banner goes away.
         runCatching {
-            val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-            nm.notify(NOTIF_ID, buildRingingNotification(alarm))
+            startForeground(QUIET_NOTIF_ID, buildRingingNotification(alarm))
+            (getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager).cancel(NOTIF_ID)
         }
         return true
     }
@@ -1083,6 +1093,8 @@ class AlarmService : Service() {
         const val QUIET_CHANNEL_ID = "hassclock_alarm_active"
         const val ACTION_RINGING_SHOWN = "io.github.leerumax.hassclock.svc.ALARM_RINGING_SHOWN"
         const val NOTIF_ID = 4101
+        /** Foreground notification once the ringing screen is visible (quiet channel, no banner). */
+        const val QUIET_NOTIF_ID = 4104
         const val ACTION_START = "io.github.leerumax.hassclock.svc.ALARM_START"
         const val ACTION_SNOOZE = "io.github.leerumax.hassclock.svc.ALARM_SNOOZE"
         const val ACTION_SNOOZE_SHORT = "io.github.leerumax.hassclock.svc.ALARM_SNOOZE_SHORT"
