@@ -4,8 +4,12 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import android.content.res.Configuration
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
@@ -61,12 +65,17 @@ fun AlarmsScreen(
     val otherAlarms = state.alarms.filterNot { it.isBedtimeWakeAlarm }
 
     Box(modifier = Modifier.fillMaxSize()) {
-        LazyColumn(
+        // Landscape: alarms on two columns, the wake-up alarm first like any other alarm (no section
+        // titles, a "Wake-up" badge instead). Header and HA card span the full width.
+        val twoColumns = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
+        LazyVerticalGrid(
+            columns = GridCells.Fixed(if (twoColumns) 2 else 1),
             contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 96.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
             modifier = Modifier.fillMaxSize(),
         ) {
-            item {
+            item(span = { GridItemSpan(maxLineSpan) }) {
                 Row(
                     modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
                     verticalAlignment = Alignment.CenterVertically,
@@ -102,7 +111,7 @@ fun AlarmsScreen(
             }
 
             if (!state.haConfig.isConfigured) {
-                item {
+                item(span = { GridItemSpan(maxLineSpan) }) {
                     HaCard(contentPadding = PaddingValues(10.dp)) {
                         HaListTile(
                             icon = HaIcons.HomeAssistant,
@@ -116,7 +125,8 @@ fun AlarmsScreen(
             }
 
             if (wakeAlarm != null) {
-                item {
+                // Landscape: no section titles, the wake-up alarm is simply the first cell (with a badge).
+                if (!twoColumns) item(span = { GridItemSpan(maxLineSpan) }) {
                     HaSectionHeader(
                         icon = HaIcons.Bedtime,
                         title = stringResource(R.string.alarms_section_wakeup),
@@ -128,6 +138,7 @@ fun AlarmsScreen(
                         alarm = wakeAlarm,
                         state = state,
                         nowMs = nowMs,
+                        showWakeBadge = twoColumns,
                         onClick = { onEditAlarm(wakeAlarm) },
                         onToggle = { enabled ->
                             store.upsertAlarm(wakeAlarm.copy(enabled = enabled, skipUntilEpochMs = 0L))
@@ -141,7 +152,7 @@ fun AlarmsScreen(
             }
 
             if (otherAlarms.isNotEmpty()) {
-                item {
+                if (!twoColumns) item(span = { GridItemSpan(maxLineSpan) }) {
                     HaSectionHeader(
                         icon = HaIcons.Alarm,
                         title = stringResource(R.string.alarms_section_other),
@@ -193,6 +204,8 @@ private fun AlarmCard(
     onToggle: (Boolean) -> Unit,
     onSkipNext: () -> Unit,
     onRestoreSkip: () -> Unit,
+    /** Landscape grid: the "Wake-up" section title is not shown, so mark the card itself. */
+    showWakeBadge: Boolean = false,
 ) {
     val ctx = LocalContext.current
     val isSkipped = alarm.enabled && alarm.skipUntilEpochMs > nowMs
@@ -266,7 +279,9 @@ private fun AlarmCard(
             val rCount = alarm.haActionsOnRing.size + alarm.haActionsOnDismiss.size
             val actionsCountText = if (rCount > 0) pluralStringResource(R.plurals.count_actions, rCount, rCount) else ""
 
+            val wakeBadgeText = stringResource(R.string.alarms_section_wakeup)
             val badges = buildList {
+                if (showWakeBadge) add(AlarmBadge(HaIcons.Bedtime, wakeBadgeText, SunriseAmber))
                 when (alarm.speakerType) {
                     SpeakerType.SPOTIFY_CONNECT -> add(
                         AlarmBadge(HaIcons.Speaker, alarm.spotifyDeviceName.ifBlank { "Spotify Connect" }, SpotifyGreen)
