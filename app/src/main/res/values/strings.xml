@@ -405,4 +405,8 @@
     <string name="sleep_samsung_channel_desc">Silent signal notification so Samsung Modes &amp; Routines can toggle Sleep Mode.</string>
     <string name="sleep_samsung_bedtime_started">HassClock bedtime started (Samsung Routine trigger)</string>
     <string name="sleep_samsung_wakeup">HassClock wake-up (Samsung Routine trigger)</string>
+
+    <!-- Ringing screen: quiet notification & media player -->
+    <string name="notif_channel_alarm_active">Alarm in progress</string>
+    <string name="now_playing_alarm_tone">Alarm tone</string>
 </resources>

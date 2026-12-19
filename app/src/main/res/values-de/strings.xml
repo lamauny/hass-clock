@@ -403,4 +403,8 @@
     <string name="sleep_samsung_channel_desc">Stille Benachrichtigung für Samsung Modi &amp; Routinen zum Umschalten des Schlafmodus.</string>
     <string name="sleep_samsung_bedtime_started">HassClock Schlafenszeit gestartet (Samsung Routine-Auslöser)</string>
     <string name="sleep_samsung_wakeup">HassClock Aufwachen (Samsung Routine-Auslöser)</string>
+
+    <!-- Ringing screen: quiet notification & media player -->
+    <string name="notif_channel_alarm_active">Laufender Wecker</string>
+    <string name="now_playing_alarm_tone">Weckton</string>
 </resources>

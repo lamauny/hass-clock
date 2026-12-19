@@ -1,5 +1,8 @@
 package io.github.leerumax.hassclock.alarm
 
+import io.github.leerumax.hassclock.media.MaArtContext
+import io.github.leerumax.hassclock.media.NowPlaying
+import io.github.leerumax.hassclock.media.NowPlayingTracker
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -55,6 +58,14 @@ class AlarmService : Service() {
     private var playingOnHaSpeaker: Boolean = false
     private var playingSpotifyDeviceId: String? = null
     private var activeSpeakerInfo: String = ""
+    /**
+     * True once AlarmRingingActivity is on screen. The ringing notification is then re-posted on a
+     * low-importance channel without full-screen intent, so the heads-up banner no longer covers
+     * the top of the ringing screen. The foreground-service notification itself must stay.
+     */
+    private var ringingScreenShown = false
+    /** Feeds the ringing screen's player card (title, artist, cover). */
+    private val nowPlayingTracker = NowPlayingTracker()
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -74,6 +85,7 @@ class AlarmService : Service() {
             ACTION_SNOOZE -> handleSnooze()
             ACTION_SNOOZE_SHORT -> handleSnooze(overrideMinutes = 5)
             ACTION_DISMISS -> handleDismiss()
+            ACTION_RINGING_SHOWN -> if (!onRingingScreenShown()) stopSelf(startId)
         }
         return START_NOT_STICKY
     }
@@ -82,6 +94,8 @@ class AlarmService : Service() {
         stopPlaybackOnly()
         AlarmScheduler.cancelPreAlarmNotification(this, alarm.id)
         currentAlarm = alarm
+        ringingScreenShown = false
+        NowPlaying.clear()
         playingOnHaSpeaker = false
         playingSpotifyDeviceId = null
         activeSpeakerInfo = alarm.speakerDisplayName(LocaleHelper.localizedContext(this).getString(R.string.common_phone))
@@ -192,6 +206,7 @@ class AlarmService : Service() {
                         val startedDev = startOnSpotifyConnect(store, spCfg, alarm.spotifyDeviceId, alarm.spotifyDeviceName, resolvedSpUri, alarm)
                         if (startedDev != null) {
                             playingSpotifyDeviceId = startedDev
+                            nowPlayingTracker.startSpotify(store)
                             scheduleExternalPlaybackWatchdog(alarm, isHaSpeaker = false)
                         } else {
                             playAwayFallbackOnPhone(store, spCfg, alarm, reasonOverride = "Spotify fallback", resolvedSpotifyUri = resolvedSpUri)
@@ -230,6 +245,7 @@ class AlarmService : Service() {
                             val dev = startOnSpotifyConnect(store, spCfg, "", alarm.haSpeakerName, resolvedSpUri, alarm)
                             if (dev != null) {
                                 playingSpotifyDeviceId = dev
+                                nowPlayingTracker.startSpotify(store)
                                 ok = true
                                 scheduleExternalPlaybackWatchdog(alarm, isHaSpeaker = false)
                             }
@@ -241,6 +257,7 @@ class AlarmService : Service() {
                         ok = startOnHaSpeaker(haCfg, store.current.haCache, alarm)
                         if (ok) {
                             playingOnHaSpeaker = true
+                            nowPlayingTracker.startHaSpeaker(haCfg, alarm.haSpeakerEntityId, alarm.haSpeakerName, allowExternal = !settings.homeOnlyExternalSpeakers, ma = maArtContext())
                             scheduleExternalPlaybackWatchdog(alarm, isHaSpeaker = true)
                         }
                     }
@@ -255,6 +272,7 @@ class AlarmService : Service() {
                             val dev = startOnSpotifyConnect(store, spCfg, "", alarm.haSpeakerName, resolvedSpUri, alarm)
                             if (dev != null) {
                                 playingSpotifyDeviceId = dev
+                                nowPlayingTracker.startSpotify(store)
                                 ok = true
                                 scheduleExternalPlaybackWatchdog(alarm, isHaSpeaker = false)
                             }
@@ -436,6 +454,7 @@ class AlarmService : Service() {
     private fun playStreamUrlOnPhone(streamUrl: String, alarm: Alarm, tag: String) {
         stopMediaPlayer()
         updateSpeakerBanner(alarm, "${alarm.spotifyTitle.ifBlank { "Radio" }} ($tag)")
+        nowPlayingTracker.startRadio(streamUrl, alarm.spotifyTitle, ma = maArtContext())
         val am = getSystemService(Context.AUDIO_SERVICE) as AudioManager
         runCatching {
             val maxVol = am.getStreamMaxVolume(AudioManager.STREAM_ALARM)
@@ -653,6 +672,7 @@ class AlarmService : Service() {
                     val dev = startOnSpotifyConnect(store, store.current.spotifyConfig, phoneDev.id, phoneDev.name, canonicalUri, alarm)
                     if (dev != null) {
                         playingSpotifyDeviceId = dev
+                        nowPlayingTracker.startSpotify(store)
                         Log.i(TAG, "Started Spotify directly on phone Connect device '${phoneDev.name}'")
                         onFinished(true)
                         return@execute
@@ -775,6 +795,7 @@ class AlarmService : Service() {
                     setDataSource(applicationContext, uri)
                     isLooping = true
                     prepare()
+                    nowPlayingTracker.startRingtone(ringtoneTitle(alarm, uri))
                     val startGain = if (alarm.fadeInSeconds > 0) 0.1f else 1.0f
                     setVolume(startGain, startGain)
                     start()
@@ -796,6 +817,7 @@ class AlarmService : Service() {
         }
 
         // Ultimate last-resort audible alarm tone if even all system ringtones are unavailable
+        nowPlayingTracker.startRingtone(LocaleHelper.localizedContext(this).getString(R.string.now_playing_alarm_tone))
         runCatching {
             val tg = ToneGenerator(AudioManager.STREAM_ALARM, 100)
             toneGenerator = tg
@@ -809,6 +831,23 @@ class AlarmService : Service() {
             }
             handler.post(beepLoop)
         }
+    }
+
+    /** HA + Music Assistant entry used to look up the current song's cover, or null when MA is not set up. */
+    private fun maArtContext(): MaArtContext? {
+        val st = ClockStore.get(this).current
+        val entry = st.haCache.musicAssistantEntryId
+        return if (st.haConfig.isConfigured && entry.isNotBlank()) MaArtContext(st.haConfig, entry) else null
+    }
+
+    /** Display name of the ringtone actually played (the alarm's own title when it is the alarm's ringtone). */
+    private fun ringtoneTitle(alarm: Alarm, uri: Uri): String {
+        if (alarm.ringtoneUri.isNotBlank() && uri.toString() == alarm.ringtoneUri && alarm.ringtoneTitle.isNotBlank()) {
+            return alarm.ringtoneTitle
+        }
+        return runCatching { RingtoneManager.getRingtone(this, uri)?.getTitle(this) }.getOrNull()
+            ?.takeIf { it.isNotBlank() }
+            ?: LocaleHelper.localizedContext(this).getString(R.string.now_playing_alarm_tone)
     }
 
     private fun handleSnooze(overrideMinutes: Int? = null) {
@@ -928,6 +967,8 @@ class AlarmService : Service() {
 
     private fun cleanupAndStop() {
         currentAlarm = null
+        nowPlayingTracker.stop()
+        NowPlaying.clear()
         NetworkWakeHelper.releaseQuietly(wifiLock)
         wifiLock = null
         wakeLock?.let { if (it.isHeld) it.release() }
@@ -937,6 +978,8 @@ class AlarmService : Service() {
     }
 
     override fun onDestroy() {
+        nowPlayingTracker.shutdown()
+        NowPlaying.clear()
         stopPlaybackOnly()
         NetworkWakeHelper.releaseQuietly(wifiLock)
         wifiLock = null
@@ -954,6 +997,30 @@ class AlarmService : Service() {
             setBypassDnd(true)
         }
         nm.createNotificationChannel(ch)
+        // Same notification once the ringing screen is visible: no heads-up banner.
+        nm.createNotificationChannel(
+            NotificationChannel(QUIET_CHANNEL_ID, lctx.getString(R.string.notif_channel_alarm_active), NotificationManager.IMPORTANCE_LOW).apply {
+                setSound(null, null)
+                enableVibration(false)
+                setShowBadge(false)
+                lockscreenVisibility = Notification.VISIBILITY_PUBLIC
+            }
+        )
+    }
+
+    /**
+     * Called by AlarmRingingActivity.onResume(): replace the heads-up notification by a quiet one.
+     * Returns false when no alarm is ringing (the caller then stops this idle start).
+     */
+    private fun onRingingScreenShown(): Boolean {
+        val alarm = currentAlarm ?: return false
+        if (ringingScreenShown) return true
+        ringingScreenShown = true
+        runCatching {
+            val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+            nm.notify(NOTIF_ID, buildRingingNotification(alarm))
+        }
+        return true
     }
 
     private fun buildRingingNotification(alarm: Alarm): Notification {
@@ -986,15 +1053,21 @@ class AlarmService : Service() {
         val title = alarm.label.ifBlank { alarm.formattedTime() }
         val subtitle = "${alarm.formattedTime()} • $activeSpeakerInfo"
 
-        val b = Notification.Builder(this, CHANNEL_ID)
+        // Once the ringing screen is visible: quiet channel, no full-screen intent -> no heads-up banner.
+        val quiet = ringingScreenShown
+        val b = Notification.Builder(this, if (quiet) QUIET_CHANNEL_ID else CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_notif_alarm)
             .setContentTitle(title)
             .setContentText(subtitle)
             .setCategory(Notification.CATEGORY_ALARM)
             .setOngoing(true)
-            .setFullScreenIntent(fullPi, true)
+            .setOnlyAlertOnce(true)
             .setContentIntent(fullPi)
             .addAction(Notification.Action.Builder(null, lctx.getString(R.string.common_stop), dismissPi).build())
+
+        // Full-screen intent only while the ringing screen is not shown yet (it is what brings the
+        // screen up when the device is locked / the activity could not be started directly).
+        if (!quiet) b.setFullScreenIntent(fullPi, true)
 
         if (alarm.snoozeEnabled) {
             b.addAction(
@@ -1007,6 +1080,8 @@ class AlarmService : Service() {
     companion object {
         private const val TAG = "HassClock"
         const val CHANNEL_ID = "hassclock_alarms"
+        const val QUIET_CHANNEL_ID = "hassclock_alarm_active"
+        const val ACTION_RINGING_SHOWN = "io.github.leerumax.hassclock.svc.ALARM_RINGING_SHOWN"
         const val NOTIF_ID = 4101
         const val ACTION_START = "io.github.leerumax.hassclock.svc.ALARM_START"
         const val ACTION_SNOOZE = "io.github.leerumax.hassclock.svc.ALARM_SNOOZE"

@@ -410,4 +410,8 @@
     <string name="sleep_samsung_channel_desc">Notificación silenciosa para que Modos y rutinas de Samsung active el modo sueño.</string>
     <string name="sleep_samsung_bedtime_started">Hora de dormir de HassClock iniciada (disparador Samsung Routine)</string>
     <string name="sleep_samsung_wakeup">Despertar de HassClock (disparador Samsung Routine)</string>
+
+    <!-- Ringing screen: quiet notification & media player -->
+    <string name="notif_channel_alarm_active">Alarma en curso</string>
+    <string name="now_playing_alarm_tone">Tono de alarma</string>
 </resources>
