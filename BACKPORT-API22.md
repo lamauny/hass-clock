@@ -1,7 +1,7 @@
 # Backport Android 5.1 (API 22)
 
-Ce document décrit les changements apportés à HassClock 0.8.1 (minSdk 26 à l'origine ; backport
-initialement fait sur la 0.5.5, puis rebasé)
+Ce document décrit les changements apportés à HassClock 0.8.3 avec les fonctionnalités de la branche
+`feature/player-screen` (minSdk 26 à l'origine ; backport initialement fait sur la 0.5.5, puis rebasé)
 pour le faire tourner sous Android 5.1 Lollipop MR1 (API 22).
 
 > ⚠️ Ce portage a été vérifié par analyse statique : compilation Kotlin des sources
@@ -14,7 +14,7 @@ pour le faire tourner sous Android 5.1 Lollipop MR1 (API 22).
 | Élément | Avant | Après |
 |---|---|---|
 | `minSdk` | 26 | **22** |
-| `versionName` | 0.8.1 | 0.8.1-api22 |
+| `versionName` | 0.8.3 | 0.8.3-api22 |
 | `java.time` | natif (API 26+) | **core library desugaring** (`desugar_jdk_libs` 2.1.4) |
 | Icône | adaptive-icon uniquement (`mipmap-anydpi-v26`) | + PNG `mipmap-{m,h,xh,xxh,xxxh}dpi/ic_launcher.png` |
 
@@ -105,6 +105,14 @@ Autres ajouts :
   Assistant n'est lisible sur le téléphone que via Spotify connecté. Sinon :
   « stream unavailable » et sonnerie par défaut. Sur un haut-parleur Home Assistant, c'est
   HA/Music Assistant qui lit le titre.
+- **Enceinte Bluetooth pour les alarmes** (Paramètres > Horloge et alarme) : sous Android 5.x, la
+  liste des sorties audio (`AudioDeviceInfo`, Android 6) n'existe pas. L'application détecte une
+  enceinte ou un casque Bluetooth connecté avec `AudioManager.isBluetoothA2dpOn()` et joue alors
+  l'alarme en usage média, qu'Android envoie à l'enceinte. L'écran de sonnerie affiche
+  « Bluetooth » au lieu du nom de l'appareil, et les enceintes Bluetooth LE Audio (Android 12+)
+  ne sont évidemment pas concernées. Jusqu'à Android 8.1, c'est le routage média d'Android qui
+  choisit l'enceinte (le choix explicite du périphérique arrive en Android 9).
+  Code isolé dans `compat/AudioOutputCompat.kt`.
 - **TLS 1.3** n'est pas disponible sous Android 5 (TLS 1.2 suffit pour Home Assistant).
 
 ## Validation
@@ -125,5 +133,8 @@ Autres ajouts :
    - ajout de chacun des 8 widgets ;
    - sélecteur de langue (Système, English, Nederlands, Deutsch, Français, Español) :
      textes de l'application, notifications et widgets ;
-   - pré-alarme avec réveil Wi-Fi / HA (`NetworkWakeHelper`, ajouté en 0.8.1).
+   - pré-alarme avec réveil Wi-Fi / HA (`NetworkWakeHelper`, ajouté en 0.8.1) ;
+   - écran de sonnerie type lecteur (pochette, titre, logo de radio) en portrait et en paysage,
+     et disparition de la notification en haut une fois l'écran affiché ;
+   - volume progressif sur la sonnerie et sur une radio (lecteur ExoPlayer de la 5.1).
 3. Lancer `./gradlew lintDebug` et vérifier qu'aucune erreur `NewApi` n'apparaît.

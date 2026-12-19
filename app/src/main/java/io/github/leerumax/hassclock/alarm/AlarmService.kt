@@ -1,6 +1,7 @@
 package io.github.leerumax.hassclock.alarm
 
 import io.github.leerumax.hassclock.compat.LegacyStreamPlayer
+import io.github.leerumax.hassclock.compat.AudioOutputCompat
 import io.github.leerumax.hassclock.compat.Compat
 import io.github.leerumax.hassclock.media.MaArtContext
 import io.github.leerumax.hassclock.media.NowPlaying
@@ -13,7 +14,6 @@ import android.app.Service
 import android.content.Context
 import android.content.Intent
 import android.media.AudioAttributes
-import android.media.AudioDeviceInfo
 import android.media.AudioManager
 import android.media.MediaPlayer
 import android.media.RingtoneManager
@@ -469,7 +469,7 @@ class AlarmService : Service() {
         if (bt != null) showBluetoothLabel(alarm, bt)
         setPhoneAlarmVolume(alarm, bt)
         if (LegacyStreamPlayer.isNeeded) {
-            playStreamLegacy(streamUrl, alarm)
+            playStreamLegacy(streamUrl, alarm, bt)
             return
         }
         val started = runCatching {
@@ -517,22 +517,25 @@ class AlarmService : Service() {
     }
 
     /** Android 5.x/6.x path of [playStreamUrlOnPhone]: ExoPlayer + OkHttp instead of MediaPlayer. */
-    private fun playStreamLegacy(streamUrl: String, alarm: Alarm) {
-        val startGain = if (alarm.fadeInSeconds > 0) 0.1f else 1.0f
+    private fun playStreamLegacy(streamUrl: String, alarm: Alarm, bt: AudioOutputCompat.Output?) {
+        val startGain = startGainFor(alarm)
+        val gen = fadeGeneration
         val sp = runCatching {
             LegacyStreamPlayer(
                 context = this,
                 url = streamUrl,
-                usage = androidx.media3.common.C.USAGE_ALARM,
+                // Media usage when a Bluetooth speaker is used (alarm usage stays on the phone speaker).
+                usage = if (bt != null) androidx.media3.common.C.USAGE_MEDIA else androidx.media3.common.C.USAGE_ALARM,
                 startVolume = startGain,
                 onStarted = {
+                    // Same curve as scheduleGainFade(); steps stop once this player is replaced.
                     if (currentAlarm?.id == alarm.id && alarm.fadeInSeconds > 0) {
-                        val steps = 20
+                        val steps = 30
                         val stepMs = (alarm.fadeInSeconds * 1000L) / steps
                         for (i in 1..steps) {
                             handler.postDelayed({
-                                val gain = 0.1f + 0.9f * (i.toFloat() / steps)
-                                streamPlayer?.setVolume(gain)
+                                if (gen != fadeGeneration || currentAlarm?.id != alarm.id) return@postDelayed
+                                streamPlayer?.setVolume(fadeGain(i.toFloat() / steps))
                             }, i * stepMs)
                         }
                     }
@@ -1018,37 +1021,27 @@ class AlarmService : Service() {
 
     /**
      * Bluetooth output (A2DP, or LE Audio speaker/headset) connected right now, when the option is on.
-     * Null = option off or nothing connected -> regular alarm playback on the phone speaker.
+     * Null = option off, nothing connected or Android < 6 -> regular alarm playback on the phone speaker.
      */
-    private fun bluetoothOutputForAlarm(): AudioDeviceInfo? {
+    private fun bluetoothOutputForAlarm(): AudioOutputCompat.Output? {
         if (!ClockStore.get(this).current.settings.phoneAlarmUseBluetooth) return null
-        val types = buildSet {
-            add(AudioDeviceInfo.TYPE_BLUETOOTH_A2DP)
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                add(AudioDeviceInfo.TYPE_BLE_SPEAKER)
-                add(AudioDeviceInfo.TYPE_BLE_HEADSET)
-            }
-        }
-        val am = getSystemService(Context.AUDIO_SERVICE) as AudioManager
-        return runCatching { am.getDevices(AudioManager.GET_DEVICES_OUTPUTS).firstOrNull { it.type in types } }.getOrNull()
+        return AudioOutputCompat.connectedBluetoothOutput(this)
     }
 
     /**
      * Alarm usage is always routed to the phone speaker by Android, so playback on the Bluetooth
      * speaker uses the media usage (and the media volume) instead.
      */
-    private fun phoneAudioAttributes(bt: AudioDeviceInfo?, contentType: Int): AudioAttributes =
+    private fun phoneAudioAttributes(bt: AudioOutputCompat.Output?, contentType: Int): AudioAttributes =
         AudioAttributes.Builder()
             .setUsage(if (bt != null) AudioAttributes.USAGE_MEDIA else AudioAttributes.USAGE_ALARM)
             .setContentType(contentType)
             .build()
 
-    private fun routeTo(mp: MediaPlayer, bt: AudioDeviceInfo?) {
-        if (bt != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) runCatching { mp.setPreferredDevice(bt) }
-    }
+    private fun routeTo(mp: MediaPlayer, bt: AudioOutputCompat.Output?) = AudioOutputCompat.routeTo(mp, bt)
 
     /** Sets the alarm volume on the stream actually used; the user's media volume is restored afterwards. */
-    private fun setPhoneAlarmVolume(alarm: Alarm, bt: AudioDeviceInfo?) {
+    private fun setPhoneAlarmVolume(alarm: Alarm, bt: AudioOutputCompat.Output?) {
         val am = getSystemService(Context.AUDIO_SERVICE) as AudioManager
         val stream = if (bt != null) AudioManager.STREAM_MUSIC else AudioManager.STREAM_ALARM
         runCatching {
@@ -1068,9 +1061,8 @@ class AlarmService : Service() {
         }
     }
 
-    private fun showBluetoothLabel(alarm: Alarm, bt: AudioDeviceInfo) {
-        val name = bt.productName?.toString()?.takeIf { it.isNotBlank() } ?: "Bluetooth"
-        updateSpeakerBanner(alarm, name)
+    private fun showBluetoothLabel(alarm: Alarm, bt: AudioOutputCompat.Output) {
+        updateSpeakerBanner(alarm, bt.name)
     }
 
     private fun startVibration() {
