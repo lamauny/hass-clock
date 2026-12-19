@@ -859,7 +859,8 @@ class AlarmService : Service() {
         // Ultimate last-resort audible alarm tone if even all system ringtones are unavailable
         nowPlayingTracker.startRingtone(LocaleHelper.localizedContext(this).getString(R.string.now_playing_alarm_tone))
         runCatching {
-            val tg = ToneGenerator(AudioManager.STREAM_ALARM, 100)
+            // Same output as the ringtone: Bluetooth speaker only, or phone speaker only.
+            val tg = ToneGenerator(AlarmAudioOutput.stream(bt), 100)
             toneGenerator = tg
             val beepLoop = object : Runnable {
                 override fun run() {
@@ -1020,30 +1021,20 @@ class AlarmService : Service() {
     // ---- Phone playback on a connected Bluetooth speaker (Settings > "Bluetooth speaker if connected") ----
 
     /**
-     * Bluetooth output (A2DP, or LE Audio speaker/headset) connected right now, when the option is on.
-     * Null = option off, nothing connected or Android < 6 -> regular alarm playback on the phone speaker.
+     * Bluetooth output connected right now, when "Bluetooth speaker if connected" is on.
+     * Null = option off or nothing connected -> regular alarm playback on the phone speaker.
      */
-    private fun bluetoothOutputForAlarm(): AudioOutputCompat.Output? {
-        if (!ClockStore.get(this).current.settings.phoneAlarmUseBluetooth) return null
-        return AudioOutputCompat.connectedBluetoothOutput(this)
-    }
+    private fun bluetoothOutputForAlarm(): AudioOutputCompat.Output? = AlarmAudioOutput.bluetooth(this)
 
-    /**
-     * Alarm usage is always routed to the phone speaker by Android, so playback on the Bluetooth
-     * speaker uses the media usage (and the media volume) instead.
-     */
     private fun phoneAudioAttributes(bt: AudioOutputCompat.Output?, contentType: Int): AudioAttributes =
-        AudioAttributes.Builder()
-            .setUsage(if (bt != null) AudioAttributes.USAGE_MEDIA else AudioAttributes.USAGE_ALARM)
-            .setContentType(contentType)
-            .build()
+        AlarmAudioOutput.attributes(bt, contentType)
 
     private fun routeTo(mp: MediaPlayer, bt: AudioOutputCompat.Output?) = AudioOutputCompat.routeTo(mp, bt)
 
     /** Sets the alarm volume on the stream actually used; the user's media volume is restored afterwards. */
     private fun setPhoneAlarmVolume(alarm: Alarm, bt: AudioOutputCompat.Output?) {
         val am = getSystemService(Context.AUDIO_SERVICE) as AudioManager
-        val stream = if (bt != null) AudioManager.STREAM_MUSIC else AudioManager.STREAM_ALARM
+        val stream = AlarmAudioOutput.stream(bt)
         runCatching {
             if (bt != null && savedMusicVolume < 0) savedMusicVolume = am.getStreamVolume(AudioManager.STREAM_MUSIC)
             val maxVol = am.getStreamMaxVolume(stream)
