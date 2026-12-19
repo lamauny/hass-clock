@@ -67,6 +67,8 @@ class AlarmService : Service() {
     private var ringingScreenShown = false
     /** Media volume before an alarm played on a Bluetooth speaker; -1 = nothing to restore. */
     private var savedMusicVolume = -1
+    /** Bumped whenever the phone player is replaced, so pending fade steps of the old one are ignored. */
+    private var fadeGeneration = 0
     /** Feeds the ringing screen's player card (title, artist, cover). */
     private val nowPlayingTracker = NowPlayingTracker()
 
@@ -473,21 +475,12 @@ class AlarmService : Service() {
                         runCatching { ready.release() }
                         return@setOnPreparedListener
                     }
-                    val startGain = if (alarm.fadeInSeconds > 0) 0.1f else 1.0f
+                    val startGain = startGainFor(alarm)
                     runCatching {
                         ready.setVolume(startGain, startGain)
                         ready.start()
                     }
-                    if (alarm.fadeInSeconds > 0) {
-                        val steps = 20
-                        val stepMs = (alarm.fadeInSeconds * 1000L) / steps
-                        for (i in 1..steps) {
-                            handler.postDelayed({
-                                val gain = 0.1f + 0.9f * (i.toFloat() / steps)
-                                runCatching { player?.setVolume(gain, gain) }
-                            }, i * stepMs)
-                        }
-                    }
+                    scheduleGainFade(alarm, ready)
                 }
                 setOnErrorListener { _, _, _ ->
                     if (currentAlarm?.id == alarm.id) {
@@ -619,9 +612,26 @@ class AlarmService : Service() {
     private fun launchPhoneSpotifyWithFallback(store: ClockStore, spCfg: SpotifyConfig, rawUri: String, alarm: Alarm) {
         val am = getSystemService(Context.AUDIO_SERVICE) as AudioManager
         runCatching {
+            if (savedMusicVolume < 0) savedMusicVolume = am.getStreamVolume(AudioManager.STREAM_MUSIC)
             val max = am.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
             val target = ((max * alarm.volumePercent) / 100).coerceAtLeast(1)
-            am.setStreamVolume(AudioManager.STREAM_MUSIC, target, 0)
+            if (alarm.fadeInSeconds <= 0) {
+                am.setStreamVolume(AudioManager.STREAM_MUSIC, target, 0)
+            } else {
+                // The Spotify app plays on the media stream, out of our MediaPlayer gain control:
+                // ramp the media volume itself (same start level as the HA / Spotify Connect ramps).
+                // Stops if Spotify Connect takes over (it ramps its own volume) or on local fallback.
+                val start = (target / 4).coerceAtLeast(1)
+                am.setStreamVolume(AudioManager.STREAM_MUSIC, start, 0)
+                val steps = (alarm.fadeInSeconds / 3).coerceIn(2, 20)
+                val stepDelay = (alarm.fadeInSeconds * 1000L) / steps
+                for (i in 1..steps) {
+                    handler.postDelayed({
+                        if (currentAlarm?.id != alarm.id || player != null || playingSpotifyDeviceId != null) return@postDelayed
+                        runCatching { am.setStreamVolume(AudioManager.STREAM_MUSIC, start + ((target - start) * i) / steps, 0) }
+                    }, i * stepDelay)
+                }
+            }
         }
 
         val canonicalUri = ClockMath.toSpotifyAppUri(rawUri)
@@ -787,21 +797,12 @@ class AlarmService : Service() {
                     isLooping = true
                     prepare()
                     nowPlayingTracker.startRingtone(ringtoneTitle(alarm, uri))
-                    val startGain = if (alarm.fadeInSeconds > 0) 0.1f else 1.0f
+                    val startGain = startGainFor(alarm)
                     setVolume(startGain, startGain)
                     start()
                 }
                 player = mp
-                if (alarm.fadeInSeconds > 0) {
-                    val steps = 20
-                    val stepMs = (alarm.fadeInSeconds * 1000L) / steps
-                    for (i in 1..steps) {
-                        handler.postDelayed({
-                            val gain = 0.1f + 0.9f * (i.toFloat() / steps)
-                            runCatching { player?.setVolume(gain, gain) }
-                        }, i * stepMs)
-                    }
-                }
+                scheduleGainFade(alarm, mp)
                 true
             }.getOrDefault(false)
             if (started) return
@@ -931,12 +932,39 @@ class AlarmService : Service() {
             player?.release()
         }
         player = null
+        fadeGeneration++
         restoreMusicVolume()
         runCatching {
             toneGenerator?.stopTone()
             toneGenerator?.release()
         }
         toneGenerator = null
+    }
+
+    // ---- Fade-in of phone playback (MediaPlayer gain; also applies on a Bluetooth speaker) ----
+
+    /** Gain for progress p in 0..1: -30 dB -> 0 dB, linear in dB so the loudness rises evenly. */
+    private fun fadeGain(p: Float): Float =
+        if (p >= 1f) 1f else Math.pow(10.0, -30.0 * (1.0 - p) / 20.0).toFloat()
+
+    private fun startGainFor(alarm: Alarm): Float = if (alarm.fadeInSeconds > 0) fadeGain(0f) else 1f
+
+    /**
+     * Ramps [mp] to full gain over the alarm's fade-in. Steps belong to this player only: they stop
+     * as soon as it is replaced (e.g. radio -> ringtone fallback restarts its own fade from the start).
+     */
+    private fun scheduleGainFade(alarm: Alarm, mp: MediaPlayer) {
+        if (alarm.fadeInSeconds <= 0) return
+        val gen = fadeGeneration
+        val steps = 30
+        val stepMs = (alarm.fadeInSeconds * 1000L) / steps
+        for (i in 1..steps) {
+            handler.postDelayed({
+                if (gen != fadeGeneration || player !== mp || currentAlarm?.id != alarm.id) return@postDelayed
+                val g = fadeGain(i.toFloat() / steps)
+                runCatching { mp.setVolume(g, g) }
+            }, i * stepMs)
+        }
     }
 
     // ---- Phone playback on a connected Bluetooth speaker (Settings > "Bluetooth speaker if connected") ----
