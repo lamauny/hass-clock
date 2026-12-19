@@ -11,7 +11,6 @@ import android.app.Service
 import android.content.Context
 import android.content.Intent
 import android.media.AudioAttributes
-import android.media.AudioDeviceInfo
 import android.media.AudioManager
 import android.media.MediaPlayer
 import android.media.RingtoneManager
@@ -30,6 +29,7 @@ import android.provider.MediaStore
 import android.util.Log
 import io.github.leerumax.hassclock.AlarmRingingActivity
 import io.github.leerumax.hassclock.R
+import io.github.leerumax.hassclock.compat.AudioOutputCompat
 import io.github.leerumax.hassclock.data.ClockStore
 import io.github.leerumax.hassclock.ha.HaButtonListener
 import io.github.leerumax.hassclock.ha.HaClient
@@ -811,7 +811,8 @@ class AlarmService : Service() {
         // Ultimate last-resort audible alarm tone if even all system ringtones are unavailable
         nowPlayingTracker.startRingtone(LocaleHelper.localizedContext(this).getString(R.string.now_playing_alarm_tone))
         runCatching {
-            val tg = ToneGenerator(AudioManager.STREAM_ALARM, 100)
+            // Same output as the ringtone: Bluetooth speaker only, or phone speaker only.
+            val tg = ToneGenerator(AlarmAudioOutput.stream(bt), 100)
             toneGenerator = tg
             val beepLoop = object : Runnable {
                 override fun run() {
@@ -970,40 +971,20 @@ class AlarmService : Service() {
     // ---- Phone playback on a connected Bluetooth speaker (Settings > "Bluetooth speaker if connected") ----
 
     /**
-     * Bluetooth output (A2DP, or LE Audio speaker/headset) connected right now, when the option is on.
+     * Bluetooth output connected right now, when "Bluetooth speaker if connected" is on.
      * Null = option off or nothing connected -> regular alarm playback on the phone speaker.
      */
-    private fun bluetoothOutputForAlarm(): AudioDeviceInfo? {
-        if (!ClockStore.get(this).current.settings.phoneAlarmUseBluetooth) return null
-        val types = buildSet {
-            add(AudioDeviceInfo.TYPE_BLUETOOTH_A2DP)
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                add(AudioDeviceInfo.TYPE_BLE_SPEAKER)
-                add(AudioDeviceInfo.TYPE_BLE_HEADSET)
-            }
-        }
-        val am = getSystemService(Context.AUDIO_SERVICE) as AudioManager
-        return runCatching { am.getDevices(AudioManager.GET_DEVICES_OUTPUTS).firstOrNull { it.type in types } }.getOrNull()
-    }
+    private fun bluetoothOutputForAlarm(): AudioOutputCompat.Output? = AlarmAudioOutput.bluetooth(this)
 
-    /**
-     * Alarm usage is always routed to the phone speaker by Android, so playback on the Bluetooth
-     * speaker uses the media usage (and the media volume) instead.
-     */
-    private fun phoneAudioAttributes(bt: AudioDeviceInfo?, contentType: Int): AudioAttributes =
-        AudioAttributes.Builder()
-            .setUsage(if (bt != null) AudioAttributes.USAGE_MEDIA else AudioAttributes.USAGE_ALARM)
-            .setContentType(contentType)
-            .build()
+    private fun phoneAudioAttributes(bt: AudioOutputCompat.Output?, contentType: Int): AudioAttributes =
+        AlarmAudioOutput.attributes(bt, contentType)
 
-    private fun routeTo(mp: MediaPlayer, bt: AudioDeviceInfo?) {
-        if (bt != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) runCatching { mp.setPreferredDevice(bt) }
-    }
+    private fun routeTo(mp: MediaPlayer, bt: AudioOutputCompat.Output?) = AudioOutputCompat.routeTo(mp, bt)
 
     /** Sets the alarm volume on the stream actually used; the user's media volume is restored afterwards. */
-    private fun setPhoneAlarmVolume(alarm: Alarm, bt: AudioDeviceInfo?) {
+    private fun setPhoneAlarmVolume(alarm: Alarm, bt: AudioOutputCompat.Output?) {
         val am = getSystemService(Context.AUDIO_SERVICE) as AudioManager
-        val stream = if (bt != null) AudioManager.STREAM_MUSIC else AudioManager.STREAM_ALARM
+        val stream = AlarmAudioOutput.stream(bt)
         runCatching {
             if (bt != null && savedMusicVolume < 0) savedMusicVolume = am.getStreamVolume(AudioManager.STREAM_MUSIC)
             val maxVol = am.getStreamMaxVolume(stream)
@@ -1021,9 +1002,8 @@ class AlarmService : Service() {
         }
     }
 
-    private fun showBluetoothLabel(alarm: Alarm, bt: AudioDeviceInfo) {
-        val name = bt.productName?.toString()?.takeIf { it.isNotBlank() } ?: "Bluetooth"
-        updateSpeakerBanner(alarm, name)
+    private fun showBluetoothLabel(alarm: Alarm, bt: AudioOutputCompat.Output) {
+        updateSpeakerBanner(alarm, bt.name)
     }
 
     private fun startVibration() {

@@ -10,6 +10,7 @@ import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import io.github.leerumax.hassclock.R
+import io.github.leerumax.hassclock.compat.AudioOutputCompat
 import io.github.leerumax.hassclock.data.ClockStore
 import io.github.leerumax.hassclock.ha.HaClient
 import io.github.leerumax.hassclock.ha.PhoneAudioResolver
@@ -309,6 +310,7 @@ object AlarmPreviewPlayer {
             mediaPlayer?.release()
         }
         mediaPlayer = null
+        restoreMusicVolume(context)
 
         val appCtx = context.applicationContext
         val store = ClockStore.get(appCtx)
@@ -327,15 +329,11 @@ object AlarmPreviewPlayer {
     }
 
     private fun playUrlOnPhone(context: Context, url: String, alarm: Alarm) {
-        setAlarmStreamVolume(context, alarm.volumePercent)
+        val bt = AlarmAudioOutput.bluetooth(context)
+        setAlarmStreamVolume(context, alarm.volumePercent, bt)
         val ok = runCatching {
             mediaPlayer = MediaPlayer().apply {
-                setAudioAttributes(
-                    AudioAttributes.Builder()
-                        .setUsage(AudioAttributes.USAGE_ALARM)
-                        .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
-                        .build()
-                )
+                AlarmAudioOutput.setUp(this, bt, AudioAttributes.CONTENT_TYPE_MUSIC)
                 setDataSource(url)
                 setOnPreparedListener { it.start() }
                 prepareAsync()
@@ -346,19 +344,15 @@ object AlarmPreviewPlayer {
     }
 
     private fun playLocalPhoneTone(context: Context, alarm: Alarm) {
-        setAlarmStreamVolume(context, alarm.volumePercent)
+        val bt = AlarmAudioOutput.bluetooth(context)
+        setAlarmStreamVolume(context, alarm.volumePercent, bt)
         val uri = alarm.ringtoneUri.takeIf { it.isNotBlank() }?.let { runCatching { Uri.parse(it) }.getOrNull() }
             ?: RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM)
             ?: RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION)
             ?: return
         runCatching {
             mediaPlayer = MediaPlayer().apply {
-                setAudioAttributes(
-                    AudioAttributes.Builder()
-                        .setUsage(AudioAttributes.USAGE_ALARM)
-                        .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
-                        .build()
-                )
+                AlarmAudioOutput.setUp(this, bt, AudioAttributes.CONTENT_TYPE_SONIFICATION)
                 setDataSource(context, uri)
                 isLooping = true
                 prepare()
@@ -367,12 +361,26 @@ object AlarmPreviewPlayer {
         }
     }
 
-    private fun setAlarmStreamVolume(context: Context, volumePercent: Int) {
+    /** Media volume before a preview on a Bluetooth speaker; restored by [stop]. -1 = nothing to restore. */
+    @Volatile private var savedMusicVolume = -1
+
+    private fun setAlarmStreamVolume(context: Context, volumePercent: Int, bt: AudioOutputCompat.Output?) {
         val am = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
+        val stream = AlarmAudioOutput.stream(bt)
         runCatching {
-            val max = am.getStreamMaxVolume(AudioManager.STREAM_ALARM)
+            if (bt != null && savedMusicVolume < 0) savedMusicVolume = am.getStreamVolume(AudioManager.STREAM_MUSIC)
+            val max = am.getStreamMaxVolume(stream)
             val tgt = ((max * volumePercent) / 100).coerceAtLeast(1)
-            am.setStreamVolume(AudioManager.STREAM_ALARM, tgt, 0)
+            am.setStreamVolume(stream, tgt, 0)
+        }
+    }
+
+    private fun restoreMusicVolume(context: Context) {
+        val v = savedMusicVolume
+        if (v < 0) return
+        savedMusicVolume = -1
+        runCatching {
+            (context.getSystemService(Context.AUDIO_SERVICE) as AudioManager).setStreamVolume(AudioManager.STREAM_MUSIC, v, 0)
         }
     }
 }

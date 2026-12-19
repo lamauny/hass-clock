@@ -179,14 +179,12 @@ class TimerService : Service() {
         if (player != null || fallbackTone != null) return
         val uri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM)
             ?: RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION)
+        // Same output rule as alarms: connected Bluetooth speaker only, or phone speaker only.
+        val bt = AlarmAudioOutput.bluetooth(this)
+        if (bt != null) matchMediaVolumeToAlarmVolume()
         val started = uri != null && runCatching {
             player = MediaPlayer().apply {
-                setAudioAttributes(
-                    AudioAttributes.Builder()
-                        .setUsage(AudioAttributes.USAGE_ALARM)
-                        .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
-                        .build()
-                )
+                AlarmAudioOutput.setUp(this, bt, AudioAttributes.CONTENT_TYPE_SONIFICATION)
                 setDataSource(applicationContext, uri)
                 isLooping = true
                 prepare()
@@ -196,7 +194,7 @@ class TimerService : Service() {
         }.getOrDefault(false)
         if (!started) {
             runCatching {
-                val tg = ToneGenerator(AudioManager.STREAM_ALARM, 90)
+                val tg = ToneGenerator(AlarmAudioOutput.stream(bt), 90)
                 fallbackTone = tg
                 val r = object : Runnable {
                     override fun run() {
@@ -221,6 +219,37 @@ class TimerService : Service() {
         fallbackBeepRunnable = null
         runCatching { fallbackTone?.release() }
         fallbackTone = null
+        restoreMusicVolume()
+    }
+
+    /** Media volume before a timer rang on a Bluetooth speaker; -1 = nothing to restore. */
+    private var savedMusicVolume = -1
+
+    /**
+     * On a Bluetooth speaker the timer uses the media volume, which may be low or muted: raise it to
+     * the level of the phone's alarm volume (never lower it) for the time of the ring.
+     */
+    private fun matchMediaVolumeToAlarmVolume() {
+        val am = getSystemService(Context.AUDIO_SERVICE) as AudioManager
+        runCatching {
+            val music = am.getStreamVolume(AudioManager.STREAM_MUSIC)
+            val musicMax = am.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
+            val alarmMax = am.getStreamMaxVolume(AudioManager.STREAM_ALARM).coerceAtLeast(1)
+            val target = ((musicMax * am.getStreamVolume(AudioManager.STREAM_ALARM)) / alarmMax).coerceAtLeast(1)
+            if (target > music) {
+                if (savedMusicVolume < 0) savedMusicVolume = music
+                am.setStreamVolume(AudioManager.STREAM_MUSIC, target, 0)
+            }
+        }
+    }
+
+    private fun restoreMusicVolume() {
+        val v = savedMusicVolume
+        if (v < 0) return
+        savedMusicVolume = -1
+        runCatching {
+            (getSystemService(Context.AUDIO_SERVICE) as AudioManager).setStreamVolume(AudioManager.STREAM_MUSIC, v, 0)
+        }
     }
 
     private fun startButtonListenerIfNeeded(store: ClockStore) {
