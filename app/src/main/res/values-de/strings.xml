@@ -407,4 +407,6 @@
     <!-- Ringing screen: quiet notification & media player -->
     <string name="notif_channel_alarm_active">Laufender Wecker</string>
     <string name="now_playing_alarm_tone">Weckton</string>
+    <string name="settings_phone_alarm_bluetooth">Bluetooth-Lautsprecher, falls verbunden</string>
+    <string name="settings_phone_alarm_bluetooth_hint">Auf dem Telefon abgespielte Wecker laufen über den Bluetooth-Lautsprecher oder -Kopfhörer, der beim Klingeln verbunden ist (mit der Medienlautstärke). Ist nichts verbunden, wird der Telefonlautsprecher verwendet.</string>
 </resources>

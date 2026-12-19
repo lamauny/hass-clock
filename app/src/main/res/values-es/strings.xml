@@ -414,4 +414,6 @@
     <!-- Ringing screen: quiet notification & media player -->
     <string name="notif_channel_alarm_active">Alarma en curso</string>
     <string name="now_playing_alarm_tone">Tono de alarma</string>
+    <string name="settings_phone_alarm_bluetooth">Altavoz Bluetooth si está conectado</string>
+    <string name="settings_phone_alarm_bluetooth_hint">Las alarmas que suenan en el teléfono salen por el altavoz o los auriculares Bluetooth conectados al sonar la alarma (con el volumen multimedia). Si no hay nada conectado, se usa el altavoz del teléfono.</string>
 </resources>

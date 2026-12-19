@@ -835,6 +835,13 @@ fun SettingsDialog(
                         },
                     )
                     HorizontalDivider(modifier = Modifier.padding(vertical = 10.dp), color = MaterialTheme.colorScheme.outline)
+                    HaSwitchRow(
+                        title = stringResource(R.string.settings_phone_alarm_bluetooth),
+                        subtitle = stringResource(R.string.settings_phone_alarm_bluetooth_hint),
+                        checked = state.settings.phoneAlarmUseBluetooth,
+                        onCheckedChange = { on -> store.updateSettings { it.copy(phoneAlarmUseBluetooth = on) } },
+                    )
+                    HorizontalDivider(modifier = Modifier.padding(vertical = 10.dp), color = MaterialTheme.colorScheme.outline)
                     val dtName = state.haCache.dateTimeEntities
                         .firstOrNull { it.entityId == state.settings.nextAlarmSyncEntityId }?.name
                         ?: state.settings.nextAlarmSyncEntityId.ifBlank { stringResource(R.string.common_off) }

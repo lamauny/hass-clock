@@ -790,6 +790,8 @@ data class AppSettings(
     val nextAlarmSyncEntityId: String = "",
     val nextAlarmWebhookUrl: String = "",
     val turnOffDndOnAlarm: Boolean = true,
+    /** Alarms played on the phone go to the Bluetooth speaker/headset connected at ring time (else the phone speaker). */
+    val phoneAlarmUseBluetooth: Boolean = false,
     val appLanguage: String = "",
     val buttonConfig: HaButtonConfig = HaButtonConfig(),
 ) {
@@ -806,6 +808,7 @@ data class AppSettings(
         put("nextAlarmSyncEntityId", nextAlarmSyncEntityId)
         put("nextAlarmWebhookUrl", nextAlarmWebhookUrl)
         put("turnOffDndOnAlarm", turnOffDndOnAlarm)
+        put("phoneAlarmUseBluetooth", phoneAlarmUseBluetooth)
         put("appLanguage", appLanguage)
         put("buttonConfig", buttonConfig.toJson())
     }
@@ -823,6 +826,7 @@ data class AppSettings(
             nextAlarmSyncEntityId = o.optString("nextAlarmSyncEntityId", ""),
             nextAlarmWebhookUrl = o.optString("nextAlarmWebhookUrl", ""),
             turnOffDndOnAlarm = o.optBoolean("turnOffDndOnAlarm", true),
+            phoneAlarmUseBluetooth = o.optBoolean("phoneAlarmUseBluetooth", false),
             appLanguage = o.optString("appLanguage", ""),
             buttonConfig = HaButtonConfig.fromJson(o.optJSONObject("buttonConfig")),
         )
