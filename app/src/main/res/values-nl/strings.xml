@@ -409,4 +409,6 @@
     <string name="now_playing_alarm_tone">Alarmtoon</string>
     <string name="settings_phone_alarm_bluetooth">Bluetooth-speaker indien verbonden</string>
     <string name="settings_phone_alarm_bluetooth_hint">Alarmen die op de telefoon spelen, gaan naar de Bluetooth-speaker of -hoofdtelefoon die verbonden is wanneer het alarm afgaat (met het mediavolume). Is er niets verbonden, dan wordt de telefoonspeaker gebruikt.</string>
+    <string name="settings_dark">Donkere modus</string>
+    <string name="settings_dark_hint">toon de app in donkere modus.</string>
 </resources>

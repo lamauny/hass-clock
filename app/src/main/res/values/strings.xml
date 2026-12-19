@@ -411,4 +411,6 @@
     <string name="now_playing_alarm_tone">Alarm tone</string>
     <string name="settings_phone_alarm_bluetooth">Bluetooth speaker if connected</string>
     <string name="settings_phone_alarm_bluetooth_hint">Alarms played on the phone go to the Bluetooth speaker or headset connected when the alarm rings (with the media volume). If none is connected, the phone speaker is used.</string>
+    <string name="settings_dark">Dark mode</string>
+    <string name="settings_dark_hint">show the app in dark mode.</string>
 </resources>

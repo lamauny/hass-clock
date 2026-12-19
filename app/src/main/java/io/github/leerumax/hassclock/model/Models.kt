@@ -790,6 +790,8 @@ data class AppSettings(
     val nextAlarmSyncEntityId: String = "",
     val nextAlarmWebhookUrl: String = "",
     val turnOffDndOnAlarm: Boolean = true,
+    /** Android 9 and older have no system dark theme: force the app's dark theme (ignored from Android 10). */
+    val darkMode: Boolean = false,
     /** Alarms played on the phone go to the Bluetooth speaker/headset connected at ring time (else the phone speaker). */
     val phoneAlarmUseBluetooth: Boolean = false,
     val appLanguage: String = "",
@@ -808,6 +810,7 @@ data class AppSettings(
         put("nextAlarmSyncEntityId", nextAlarmSyncEntityId)
         put("nextAlarmWebhookUrl", nextAlarmWebhookUrl)
         put("turnOffDndOnAlarm", turnOffDndOnAlarm)
+        put("darkMode", darkMode)
         put("phoneAlarmUseBluetooth", phoneAlarmUseBluetooth)
         put("appLanguage", appLanguage)
         put("buttonConfig", buttonConfig.toJson())
@@ -826,6 +829,7 @@ data class AppSettings(
             nextAlarmSyncEntityId = o.optString("nextAlarmSyncEntityId", ""),
             nextAlarmWebhookUrl = o.optString("nextAlarmWebhookUrl", ""),
             turnOffDndOnAlarm = o.optBoolean("turnOffDndOnAlarm", true),
+            darkMode = o.optBoolean("darkMode", false),
             phoneAlarmUseBluetooth = o.optBoolean("phoneAlarmUseBluetooth", false),
             appLanguage = o.optString("appLanguage", ""),
             buttonConfig = HaButtonConfig.fromJson(o.optJSONObject("buttonConfig")),

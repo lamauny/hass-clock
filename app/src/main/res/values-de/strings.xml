@@ -409,4 +409,6 @@
     <string name="now_playing_alarm_tone">Weckton</string>
     <string name="settings_phone_alarm_bluetooth">Bluetooth-Lautsprecher, falls verbunden</string>
     <string name="settings_phone_alarm_bluetooth_hint">Auf dem Telefon abgespielte Wecker laufen über den Bluetooth-Lautsprecher oder -Kopfhörer, der beim Klingeln verbunden ist (mit der Medienlautstärke). Ist nichts verbunden, wird der Telefonlautsprecher verwendet.</string>
+    <string name="settings_dark">Dunkelmodus erzwingen</string>
+    <string name="settings_dark_hint">App im Dunkelmodus anzeigen.</string>
 </resources>
