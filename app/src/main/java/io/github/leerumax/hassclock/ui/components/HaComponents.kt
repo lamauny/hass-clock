@@ -1,11 +1,14 @@
 package io.github.leerumax.hassclock.ui.components
 
+import android.content.res.Configuration
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -23,11 +26,13 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.DialogProperties
 import io.github.leerumax.hassclock.R
 import kotlin.math.roundToInt
 
@@ -369,19 +374,55 @@ fun HaTimeStepper(
 
     if (showDial) {
         val pickerState = rememberTimePickerState(initialHour = hour, initialMinute = minute, is24Hour = true)
-        AlertDialog(
+        // AlertDialog keeps the platform dialog width, which is narrower than the dial on
+        // many phones (and TimePicker picks its layout from the screen, not from the dialog),
+        // so the clock got clipped. Own dialog: width wraps the picker, layout follows the
+        // orientation, content scrolls if the screen is too short.
+        val landscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
+        BasicAlertDialog(
             onDismissRequest = { showDial = false },
-            title = { Text(stringResource(R.string.common_set_time)) },
-            text = { TimePicker(state = pickerState) },
-            confirmButton = {
-                Button(onClick = { onChange(pickerState.hour, pickerState.minute); showDial = false }) {
-                    Text(stringResource(R.string.common_ok))
+            modifier = Modifier.padding(16.dp),
+            properties = DialogProperties(usePlatformDefaultWidth = false),
+        ) {
+            Surface(
+                shape = MaterialTheme.shapes.extraLarge,
+                color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                tonalElevation = 6.dp,
+            ) {
+                // Title and buttons stay fixed; only the picker scrolls when the screen is too short,
+                // so Cancel / OK are always visible.
+                Column(
+                    modifier = Modifier.padding(start = 24.dp, end = 24.dp, top = 20.dp, bottom = 16.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    Text(
+                        text = stringResource(R.string.common_set_time),
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.align(Alignment.Start).padding(bottom = 12.dp),
+                    )
+                    Box(
+                        modifier = Modifier
+                            .weight(1f, fill = false)
+                            .verticalScroll(rememberScrollState()),
+                    ) {
+                        TimePicker(
+                            state = pickerState,
+                            layoutType = if (landscape) TimePickerLayoutType.Horizontal else TimePickerLayoutType.Vertical,
+                        )
+                    }
+                    Row(
+                        modifier = Modifier.align(Alignment.End).padding(top = 4.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        TextButton(onClick = { showDial = false }) { Text(stringResource(R.string.common_cancel)) }
+                        Button(onClick = { onChange(pickerState.hour, pickerState.minute); showDial = false }) {
+                            Text(stringResource(R.string.common_ok))
+                        }
+                    }
                 }
-            },
-            dismissButton = {
-                TextButton(onClick = { showDial = false }) { Text(stringResource(R.string.common_cancel)) }
-            },
-        )
+            }
+        }
     }
 }
 
