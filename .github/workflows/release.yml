@@ -1,29 +1,85 @@
 name: Release
 
-# Publishes a signed APK as a GitHub Release when a version tag is pushed, e.g.:
-#   git tag v0.8.1-api22 && git push origin v0.8.1-api22
+# Publishes one GitHub Release with two signed APKs:
+#   hass-clock-<version>.apk        built from main (the tagged commit)
+#   hass-clock-<version>-api22.apk  built from the head of the api22 branch (Android 5.1+)
+#
+# Two ways to start it:
+#   - push a version tag on main:   git tag v3.0.0 && git push origin v3.0.0
+#   - Actions > Release > "Run workflow" on main, with the version (e.g. v3.0.0):
+#     the tag is then created on the current main commit when the release is published.
 #
 # Required repository secrets (Settings > Secrets and variables > Actions):
 #   HASSCLOCK_KEYSTORE_BASE64   the release keystore, base64-encoded (alias "hassclock")
 #   HASSCLOCK_KEYSTORE_PASSWORD the keystore password (also used as key password)
-# See RELEASING.md.
 
 on:
   push:
-    tags: ['v*']
+    # Old-style "-api22" tags are not releases of this workflow anymore.
+    tags: ['v*', '!v*-api22']
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Version to publish, e.g. v3.0.0'
+        required: true
+        type: string
 
 permissions:
-  contents: write # needed to create the release and upload the APK
+  contents: write # needed to create the release, the tag and upload the APKs
 
 concurrency:
-  group: release-${{ github.ref }}
+  group: release-${{ inputs.version || github.ref_name }}
   cancel-in-progress: false
 
 jobs:
-  release:
+  prepare:
     runs-on: ubuntu-24.04
+    outputs:
+      version: ${{ steps.v.outputs.version }}
+      main_sha: ${{ steps.v.outputs.main_sha }}
+    steps:
+      - name: Resolve version
+        id: v
+        env:
+          INPUT_VERSION: ${{ inputs.version }}
+        run: |
+          if [ "$GITHUB_EVENT_NAME" = "workflow_dispatch" ]; then
+            VERSION="$INPUT_VERSION"
+            if [ "$GITHUB_REF" != "refs/heads/main" ]; then
+              echo "::error::Run this workflow on the main branch (selected: $GITHUB_REF)."
+              exit 1
+            fi
+          else
+            VERSION="$GITHUB_REF_NAME"
+          fi
+          if ! printf '%s' "$VERSION" | grep -Eq '^v[0-9]+(\.[0-9]+)*([-.][0-9A-Za-z.]+)?$'; then
+            echo "::error::Invalid version '$VERSION' (expected e.g. v3.0.0)."
+            exit 1
+          fi
+          case "$VERSION" in *-api22)
+            echo "::error::Give the version without '-api22': the api22 APK gets the suffix automatically."
+            exit 1;;
+          esac
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          echo "main_sha=$GITHUB_SHA" >> "$GITHUB_OUTPUT"
+
+  build:
+    needs: prepare
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: true # never publish one APK without the other
+      matrix:
+        include:
+          - variant: main
+            ref: ''        # the tagged / selected main commit
+            suffix: ''
+          - variant: api22
+            ref: api22     # head of the api22 branch
+            suffix: '-api22'
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ matrix.ref || needs.prepare.outputs.main_sha }}
 
       - uses: actions/setup-java@v4
         with:
@@ -39,7 +95,7 @@ jobs:
         run: |
           # Without these secrets Gradle would silently sign with the debug key: refuse to publish that.
           if [ -z "$KEYSTORE_B64" ] || [ -z "$KEYSTORE_PASSWORD" ]; then
-            echo "::error::Secrets HASSCLOCK_KEYSTORE_BASE64 and HASSCLOCK_KEYSTORE_PASSWORD must be set (see RELEASING.md)."
+            echo "::error::Secrets HASSCLOCK_KEYSTORE_BASE64 and HASSCLOCK_KEYSTORE_PASSWORD must be set."
             exit 1
           fi
 
@@ -59,36 +115,71 @@ jobs:
           -PhassClockPasswordFile="$RUNNER_TEMP/keystore-password"
 
       - name: Verify signature and rename APK
-        id: apk
+        env:
+          VERSION: ${{ needs.prepare.outputs.version }}
+          SUFFIX: ${{ matrix.suffix }}
+          VARIANT: ${{ matrix.variant }}
         run: |
           APK=$(find app/build/outputs/apk/release -name '*.apk' | head -n 1)
           if [ -z "$APK" ]; then echo "::error::No release APK found."; exit 1; fi
           BUILD_TOOLS=$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -n 1)
-          APKSIGNER="$BUILD_TOOLS/apksigner"
-          "$APKSIGNER" verify --print-certs "$APK" | tee "$RUNNER_TEMP/certs.txt"
+          "$BUILD_TOOLS/apksigner" verify --print-certs "$APK" | tee "$RUNNER_TEMP/certs.txt"
           if grep -q "CN=Android Debug" "$RUNNER_TEMP/certs.txt"; then
             echo "::error::APK is signed with the debug key, refusing to publish."
             exit 1
           fi
-          OUT="hass-clock-${GITHUB_REF_NAME}.apk"
-          cp "$APK" "$OUT"
-          sha256sum "$OUT" > "$OUT.sha256"
-          echo "file=$OUT" >> "$GITHUB_OUTPUT"
+          mkdir -p dist
+          OUT="hass-clock-${VERSION}${SUFFIX}.apk"
+          cp "$APK" "dist/$OUT"
+          (cd dist && sha256sum "$OUT" > "$OUT.sha256")
+          # Commit actually built, for the release notes.
+          echo "$VARIANT $(git rev-parse HEAD)" > "dist/commit-$VARIANT.txt"
 
-      - name: Create or update GitHub Release
-        env:
-          GH_TOKEN: ${{ github.token }}
-          FILE: ${{ steps.apk.outputs.file }}
-        run: |
-          if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
-            # Release already created by hand in the web UI: just attach / replace the APK.
-            gh release upload "$GITHUB_REF_NAME" "$FILE" "$FILE.sha256" --clobber
-          else
-            gh release create "$GITHUB_REF_NAME" "$FILE" "$FILE.sha256" \
-              --title "HassClock $GITHUB_REF_NAME" \
-              --generate-notes
-          fi
+      - uses: actions/upload-artifact@v4
+        with:
+          name: apk-${{ matrix.variant }}
+          path: dist/
+          if-no-files-found: error
+          retention-days: 7
 
       - name: Remove keystore
         if: always()
         run: rm -f "$RUNNER_TEMP/release.keystore" "$RUNNER_TEMP/keystore-password"
+
+  publish:
+    needs: [prepare, build]
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: apk-*
+          path: dist
+          merge-multiple: true
+
+      - name: Create or update GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          VERSION: ${{ needs.prepare.outputs.version }}
+          MAIN_SHA: ${{ needs.prepare.outputs.main_sha }}
+        run: |
+          cd dist
+          ls -l
+          API22_SHA=$(awk '{print $2}' commit-api22.txt)
+          FILES=$(ls *.apk *.apk.sha256)
+          if gh release view "$VERSION" >/dev/null 2>&1; then
+            # Release already created by hand in the web UI: just attach / replace the APKs.
+            gh release upload "$VERSION" $FILES --clobber
+          else
+            {
+              echo "- \`hass-clock-${VERSION}.apk\`: Android 8.0+ (main, ${MAIN_SHA:0:7})"
+              echo "- \`hass-clock-${VERSION}-api22.apk\`: Android 5.1+ (branch api22, ${API22_SHA:0:7})"
+              echo
+            } > notes.md
+            # --target is only used when the tag does not exist yet ("Run workflow" case).
+            gh release create "$VERSION" $FILES \
+              --target "$MAIN_SHA" \
+              --title "HassClock $VERSION" \
+              --notes-file notes.md \
+              --generate-notes
+          fi
