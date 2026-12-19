@@ -1,10 +1,19 @@
 package io.github.leerumax.hassclock.ui.theme
 
+import android.os.Build
+import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
+import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.platform.LocalContext
+import io.github.leerumax.hassclock.data.ClockStore
 import androidx.compose.ui.graphics.Color
 
 // Authentic Home Assistant Companion / Lovelace Dark & Light palette
@@ -80,9 +89,41 @@ private val HaLightScheme = lightColorScheme(
     onErrorContainer = Color(0xFFB71C1C),
 )
 
+/** System-wide dark theme exists from Android 10; below, the "dark mode" setting stands in for it. */
+val SYSTEM_DARK_THEME_AVAILABLE: Boolean = Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q
+
+/** Dark theme of the app: the system one, or on Android 9 and older the "dark mode" setting. */
+@Composable
+fun rememberAppDarkTheme(): Boolean {
+    val system = isSystemInDarkTheme()
+    if (SYSTEM_DARK_THEME_AVAILABLE) return system
+    val ctx = LocalContext.current
+    val state by ClockStore.get(ctx).state.collectAsState()
+    return system || state.settings.darkMode
+}
+
+/**
+ * Status / navigation bar icons for a forced dark theme (Android 9 and older): light icons on the
+ * dark app background. Nothing to do from Android 10, where the system theme already drives them.
+ */
+@Composable
+fun DarkSystemBars(activity: ComponentActivity, dark: Boolean) {
+    if (SYSTEM_DARK_THEME_AVAILABLE) return
+    LaunchedEffect(dark) {
+        if (dark) {
+            activity.enableEdgeToEdge(
+                statusBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
+                navigationBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
+            )
+        } else {
+            activity.enableEdgeToEdge()
+        }
+    }
+}
+
 @Composable
 fun HassClockTheme(
-    darkTheme: Boolean = isSystemInDarkTheme(),
+    darkTheme: Boolean = rememberAppDarkTheme(),
     content: @Composable () -> Unit,
 ) {
     MaterialTheme(

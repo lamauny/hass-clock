@@ -24,7 +24,9 @@ import io.github.leerumax.hassclock.data.ClockStore
 import io.github.leerumax.hassclock.model.WorldCity
 import io.github.leerumax.hassclock.ui.components.*
 import io.github.leerumax.hassclock.ui.theme.HaBlue
+import io.github.leerumax.hassclock.ui.theme.DarkSystemBars
 import io.github.leerumax.hassclock.ui.theme.HassClockTheme
+import io.github.leerumax.hassclock.ui.theme.rememberAppDarkTheme
 import io.github.leerumax.hassclock.util.LocaleHelper
 import java.time.ZoneId
 import java.time.ZonedDateTime
@@ -58,7 +60,9 @@ class WidgetConfigActivity : ComponentActivity() {
         setResult(RESULT_CANCELED, Intent().putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, widgetId))
 
         setContent {
-            HassClockTheme {
+            val dark = rememberAppDarkTheme()
+            DarkSystemBars(this, dark)
+            HassClockTheme(darkTheme = dark) {
                 WidgetConfigScreen(
                     kind = kind,
                     initial = initial,

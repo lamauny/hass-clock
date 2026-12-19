@@ -36,7 +36,9 @@ import io.github.leerumax.hassclock.model.TimerItem
 import io.github.leerumax.hassclock.spotify.SpotifyClient
 import io.github.leerumax.hassclock.ui.components.HaIcons
 import io.github.leerumax.hassclock.ui.screens.*
+import io.github.leerumax.hassclock.ui.theme.DarkSystemBars
 import io.github.leerumax.hassclock.ui.theme.HassClockTheme
+import io.github.leerumax.hassclock.ui.theme.rememberAppDarkTheme
 import io.github.leerumax.hassclock.util.LocaleHelper
 import io.github.leerumax.hassclock.widget.ClockWidgets
 import kotlinx.coroutines.Dispatchers
@@ -74,7 +76,9 @@ class MainActivity : ComponentActivity() {
         ClockWidgets.updateAll(this)
 
         setContent {
-            HassClockTheme {
+            val dark = rememberAppDarkTheme()
+            DarkSystemBars(this, dark)
+            HassClockTheme(darkTheme = dark) {
                 HassClockApp(
                     initialTab = initialTab,
                     onTabSynced = { initialTab = it },

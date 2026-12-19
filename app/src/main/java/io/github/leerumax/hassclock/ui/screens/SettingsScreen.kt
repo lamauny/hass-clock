@@ -769,6 +769,16 @@ fun SettingsDialog(
                         onClick = { showLanguagePicker = true },
                     )
                     HorizontalDivider(modifier = Modifier.padding(vertical = 6.dp), color = MaterialTheme.colorScheme.outline)
+                    // Android 10+ has a system dark theme, which the app follows: the option is only for older versions.
+                    if (!SYSTEM_DARK_THEME_AVAILABLE) {
+                        HaSwitchRow(
+                            title = stringResource(R.string.settings_dark),
+                            subtitle = stringResource(R.string.settings_dark_hint),
+                            checked = state.settings.darkMode,
+                            onCheckedChange = { v -> store.updateSettings { it.copy(darkMode = v) } },
+                        )
+                        HorizontalDivider(modifier = Modifier.padding(vertical = 6.dp), color = MaterialTheme.colorScheme.outline)
+                    }
                     HaSwitchRow(
                         title = stringResource(R.string.settings_show_seconds),
                         checked = state.settings.showSecondsOnWorldClock,
