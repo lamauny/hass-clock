@@ -214,9 +214,14 @@ object HaClient {
      * another value, null = unknown (Home Assistant not reachable yet, entity missing or unavailable).
      */
     fun readConditionMatch(config: HaConfig, entityId: String, expectedValue: String): Boolean? {
-        if (entityId.isBlank() || expectedValue.isBlank() || !config.isConfigured) return null
-        val st = getEntityState(config, entityId, allowExternal = true)?.optString("state", "") ?: return null
+        val st = readConditionState(config, entityId) ?: return null
         return conditionDecision(st, expectedValue)
+    }
+
+    /** Raw state of the skip-condition entity, or null when Home Assistant did not answer. */
+    fun readConditionState(config: HaConfig, entityId: String): String? {
+        if (entityId.isBlank() || !config.isConfigured) return null
+        return getEntityState(config, entityId, allowExternal = true)?.optString("state", "")
     }
 
     /**

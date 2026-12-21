@@ -173,11 +173,16 @@ class AlarmService : Service() {
         var attempt = 0
         while (true) {
             attempt++
-            val match = HaClient.readConditionMatch(haCfg, alarm.skipConditionEntityId, alarm.skipConditionValue)
-            if (match != null) {
-                Log.i(TAG, "Skip condition ${alarm.skipConditionEntityId} read (attempt $attempt): skip=$match")
-                return match
-            }
+            val state = HaClient.readConditionState(haCfg, alarm.skipConditionEntityId)
+            val match = state?.let { HaClient.conditionDecision(it, alarm.skipConditionValue) }
+            Log.i(
+                TAG,
+                "Skip condition ${alarm.skipConditionEntityId} (attempt $attempt): " +
+                    "state=${state?.let { "\"$it\"" } ?: "<no answer from HA>"} " +
+                    "expected=\"${alarm.skipConditionValue}\" -> " +
+                    when (match) { true -> "skip"; false -> "ring"; null -> "unknown, retrying" },
+            )
+            if (match != null) return match
             if (currentAlarm?.id != alarm.id) return false
             if (SystemClock.elapsedRealtime() + SKIP_CHECK_RETRY_MS >= deadline) {
                 Log.w(TAG, "Skip condition ${alarm.skipConditionEntityId} unreadable after $attempt attempts: ringing")
