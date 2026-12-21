@@ -333,6 +333,19 @@ fun HaTileSlider(
     }
 }
 
+/** Minute arrows step of the alarm time stepper (exact minutes are still set with the clock dial). */
+private const val MINUTE_ARROW_STEP = 5
+
+/**
+ * Next / previous multiple of [MINUTE_ARROW_STEP], wrapping within the hour like before
+ * (07:03 up -> 07:05, 07:03 down -> 07:00, 07:55 up -> 07:00, 07:00 down -> 07:55).
+ */
+internal fun stepMinute(minute: Int, up: Boolean): Int {
+    val s = MINUTE_ARROW_STEP
+    val next = if (up) (minute / s + 1) * s else ((minute + s - 1) / s - 1) * s
+    return ((next % 60) + 60) % 60
+}
+
 /**
  * Tactile keyboard-free Home Assistant time stepper (07 : 00) with +/- controls and tap-for-clock-dial.
  * Never forces the soft keyboard open when opening an alarm!
@@ -366,8 +379,8 @@ fun HaTimeStepper(
         )
         TimeDigitColumn(
             value = "%02d".format(minute),
-            onUp = { onChange(hour, (minute + 1) % 60) },
-            onDown = { onChange(hour, (minute + 59) % 60) },
+            onUp = { onChange(hour, stepMinute(minute, up = true)) },
+            onDown = { onChange(hour, stepMinute(minute, up = false)) },
             onTapDigit = { showDial = true },
         )
     }
