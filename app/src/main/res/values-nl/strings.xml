@@ -411,4 +411,5 @@
     <string name="settings_phone_alarm_bluetooth_hint">Alarmen, timers en geluidsvoorbeelden op de telefoon gaan alleen naar de Bluetooth-speaker of -hoofdtelefoon die verbonden is wanneer ze afgaan (met het mediavolume). Is er niets verbonden, dan wordt alleen de telefoonspeaker gebruikt.</string>
     <string name="settings_dark">Donkere modus</string>
     <string name="settings_dark_hint">toon de app in donkere modus.</string>
+    <string name="alarm_checking_skip_condition">Home Assistant controleren…</string>
 </resources>

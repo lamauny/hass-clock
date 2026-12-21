@@ -132,19 +132,30 @@ class AlarmService : Service() {
         AlarmScheduler.rescheduleAll(this)
 
         ensureChannel()
-        startForeground(NOTIF_ID, buildRingingNotification(alarm))
-        // Re-ring after a snooze while the service is still alive: drop the previous quiet notification.
-        runCatching { (getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager).cancel(QUIET_NOTIF_ID) }
-
         val haCfg = store.current.haConfig
-        if (snoozeCount == 0 && alarm.skipConditionEntityId.isNotBlank() && alarm.skipConditionValue.isNotBlank() && haCfg.isConfigured) {
+        val checkSkip = snoozeCount == 0 && alarm.skipConditionEntityId.isNotBlank() &&
+            alarm.skipConditionValue.isNotBlank() && haCfg.isConfigured
+        if (checkSkip) {
+            // While the skip condition is read: silent notification WITHOUT full-screen intent. The
+            // alerting one would open the ringing screen right away, and it stayed on (silent) when
+            // the condition then said to skip the alarm.
+            startForeground(CHECK_NOTIF_ID, buildCheckingNotification(alarm))
+        } else {
+            showAlertingNotification(alarm)
+        }
+
+        if (checkSkip) {
             io.execute {
                 val shouldSkip = awaitSkipDecision(haCfg, alarm)
                 handler.post {
                     if (currentAlarm?.id != alarm.id) return@post
                     if (shouldSkip) {
+                        Log.i(TAG, "Alarm ${alarm.id} skipped by its Home Assistant condition")
+                        // Just in case a ringing screen is open (e.g. older notification): close it.
+                        sendBroadcast(Intent(ACTION_RINGING_CLOSED).setPackage(packageName))
                         cleanupAndStop()
                     } else {
+                        showAlertingNotification(alarm)
                         beginActualRinging(alarm)
                     }
                 }
@@ -177,6 +188,30 @@ class AlarmService : Service() {
             }
             SystemClock.sleep(SKIP_CHECK_RETRY_MS)
         }
+    }
+
+    /** Alerting notification (full-screen intent: brings up the ringing screen), replacing the others. */
+    private fun showAlertingNotification(alarm: Alarm) {
+        startForeground(NOTIF_ID, buildRingingNotification(alarm))
+        // Drop the "checking" notification and, on a re-ring after a snooze, the previous quiet one.
+        runCatching {
+            val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+            nm.cancel(CHECK_NOTIF_ID)
+            nm.cancel(QUIET_NOTIF_ID)
+        }
+    }
+
+    /** Silent notification shown while the skip condition is checked (no sound, no ringing screen). */
+    private fun buildCheckingNotification(alarm: Alarm): Notification {
+        val lctx = LocaleHelper.localizedContext(this)
+        return Compat.notificationBuilder(this, QUIET_CHANNEL_ID, NotificationManager.IMPORTANCE_LOW)
+            .setSmallIcon(R.drawable.ic_notif_alarm)
+            .setContentTitle(alarm.label.ifBlank { alarm.formattedTime() })
+            .setContentText(lctx.getString(R.string.alarm_checking_skip_condition))
+            .setCategory(Notification.CATEGORY_ALARM)
+            .setOngoing(true)
+            .setOnlyAlertOnce(true)
+            .build()
     }
 
     /** True once something audible was started (phone player, beep, HA speaker, Spotify). */
@@ -1157,6 +1192,7 @@ class AlarmService : Service() {
             val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
             nm.cancel(NOTIF_ID)
             nm.cancel(QUIET_NOTIF_ID)
+            nm.cancel(CHECK_NOTIF_ID)
         }
         stopSelf()
     }
@@ -1278,6 +1314,8 @@ class AlarmService : Service() {
         const val NOTIF_ID = 4101
         /** Foreground notification once the ringing screen is visible (quiet channel, no banner). */
         const val QUIET_NOTIF_ID = 4104
+        /** Silent foreground notification while the HA skip condition is being read. */
+        const val CHECK_NOTIF_ID = 4105
         const val ACTION_START = "io.github.leerumax.hassclock.svc.ALARM_START"
         const val ACTION_SNOOZE = "io.github.leerumax.hassclock.svc.ALARM_SNOOZE"
         const val ACTION_SNOOZE_SHORT = "io.github.leerumax.hassclock.svc.ALARM_SNOOZE_SHORT"

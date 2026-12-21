@@ -418,4 +418,5 @@
     <string name="settings_phone_alarm_bluetooth_hint">Les alarmes, minuteurs et essais du son joués sur le téléphone passent uniquement par l\'enceinte ou le casque Bluetooth connecté au moment de la sonnerie (avec le volume multimédia). Si rien n\'est connecté, seul le haut-parleur du téléphone est utilisé.</string>
     <string name="settings_dark">Mode sombre</string>
     <string name="settings_dark_hint">affiche l\'application en sombre.</string>
+    <string name="alarm_checking_skip_condition">Vérification de Home Assistant…</string>
 </resources>

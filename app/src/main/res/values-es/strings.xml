@@ -418,4 +418,5 @@
     <string name="settings_phone_alarm_bluetooth_hint">Las alarmas, temporizadores y pruebas de sonido en el teléfono salen solo por el altavoz o los auriculares Bluetooth conectados al sonar (con el volumen multimedia). Si no hay nada conectado, solo se usa el altavoz del teléfono.</string>
     <string name="settings_dark">Forzar modo oscuro</string>
     <string name="settings_dark_hint">muestra la app en modo oscuro.</string>
+    <string name="alarm_checking_skip_condition">Comprobando Home Assistant…</string>
 </resources>
