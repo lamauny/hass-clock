@@ -22,6 +22,7 @@ import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
 import android.os.PowerManager
+import android.os.SystemClock
 import android.os.VibrationEffect
 import android.os.Vibrator
 import android.os.VibratorManager
@@ -67,6 +68,10 @@ class AlarmService : Service() {
     private var ringingScreenShown = false
     /** Media volume before an alarm played on a Bluetooth speaker; -1 = nothing to restore. */
     private var savedMusicVolume = -1
+    /** Spotify app launched on the phone (playback not visible to us; its own watchdogs fall back). */
+    @Volatile private var phoneSpotifyLaunched = false
+    /** The phone ringtone was started by the silence safety net. */
+    private var safetyNetRinging = false
     /** Bumped whenever the phone player is replaced, so pending fade steps of the old one are ignored. */
     private var fadeGeneration = 0
     /** Feeds the ringing screen's player card (title, artist, cover). */
@@ -103,6 +108,8 @@ class AlarmService : Service() {
         NowPlaying.clear()
         playingOnHaSpeaker = false
         playingSpotifyDeviceId = null
+        phoneSpotifyLaunched = false
+        safetyNetRinging = false
         activeSpeakerInfo = alarm.speakerDisplayName(LocaleHelper.localizedContext(this).getString(R.string.common_phone))
 
         val pm = getSystemService(Context.POWER_SERVICE) as PowerManager
@@ -129,7 +136,7 @@ class AlarmService : Service() {
         val haCfg = store.current.haConfig
         if (snoozeCount == 0 && alarm.skipConditionEntityId.isNotBlank() && alarm.skipConditionValue.isNotBlank() && haCfg.isConfigured) {
             io.execute {
-                val shouldSkip = HaClient.evaluateConditionMatches(haCfg, alarm.skipConditionEntityId, alarm.skipConditionValue)
+                val shouldSkip = awaitSkipDecision(haCfg, alarm)
                 handler.post {
                     if (currentAlarm?.id != alarm.id) return@post
                     if (shouldSkip) {
@@ -141,6 +148,61 @@ class AlarmService : Service() {
             }
         } else {
             beginActualRinging(alarm)
+        }
+    }
+
+    /**
+     * Reads the HA skip condition, retrying while Home Assistant is not reachable yet: right after
+     * Doze / sleep mode, Wi-Fi often needs a few seconds to come back, and a single failed read used
+     * to ring the alarm even though the condition said to skip it. Still unknown after
+     * [SKIP_CHECK_MAX_WAIT_MS]: ring (an alarm must never be lost because HA is down).
+     */
+    private fun awaitSkipDecision(haCfg: HaConfig, alarm: Alarm): Boolean {
+        val deadline = SystemClock.elapsedRealtime() + SKIP_CHECK_MAX_WAIT_MS
+        var attempt = 0
+        while (true) {
+            attempt++
+            val match = HaClient.readConditionMatch(haCfg, alarm.skipConditionEntityId, alarm.skipConditionValue)
+            if (match != null) {
+                Log.i(TAG, "Skip condition ${alarm.skipConditionEntityId} read (attempt $attempt): skip=$match")
+                return match
+            }
+            if (currentAlarm?.id != alarm.id) return false
+            if (SystemClock.elapsedRealtime() + SKIP_CHECK_RETRY_MS >= deadline) {
+                Log.w(TAG, "Skip condition ${alarm.skipConditionEntityId} unreadable after $attempt attempts: ringing")
+                return false
+            }
+            SystemClock.sleep(SKIP_CHECK_RETRY_MS)
+        }
+    }
+
+    /** True once something audible was started (phone player, beep, HA speaker, Spotify). */
+    private fun isSoundStarted(): Boolean =
+        player != null || toneGenerator != null || playingOnHaSpeaker || playingSpotifyDeviceId != null || phoneSpotifyLaunched
+
+    /**
+     * Safety net: if nothing was started [SILENCE_SAFETY_MS] after the ringing screen (HA / Spotify /
+     * radio lookups all stuck on a network that is down, etc.), ring the phone. A later successful
+     * external start stops this ringtone again ([onExternalPlaybackStarted]).
+     */
+    private fun scheduleSilenceSafetyNet(alarm: Alarm) {
+        handler.postDelayed({
+            if (currentAlarm?.id != alarm.id || isSoundStarted()) return@postDelayed
+            Log.w(TAG, "No sound ${SILENCE_SAFETY_MS / 1000}s after ringing started: ringtone on the phone")
+            safetyNetRinging = true
+            triggerLocalFallback(alarm, "fallback")
+        }, SILENCE_SAFETY_MS)
+    }
+
+    /** HA speaker / Spotify started after the safety net: keep only that one, stop the phone ringtone. */
+    private fun onExternalPlaybackStarted(alarm: Alarm) {
+        handler.post {
+            if (currentAlarm?.id != alarm.id || !safetyNetRinging) return@post
+            safetyNetRinging = false
+            Log.i(TAG, "External playback started after the safety net: stopping the phone ringtone")
+            stopMediaPlayer()
+            runCatching { toneGenerator?.release() }
+            toneGenerator = null
         }
     }
 
@@ -167,6 +229,7 @@ class AlarmService : Service() {
         }
 
         if (alarm.vibrate) startVibration()
+        scheduleSilenceSafetyNet(alarm)
 
         // Start Home Assistant physical button WebSocket listener ONLY while ringing (0% idle battery drain)
         if (settings.buttonConfig.enabled && haCfg.isConfigured) {
@@ -213,6 +276,7 @@ class AlarmService : Service() {
                         val startedDev = startOnSpotifyConnect(store, spCfg, alarm.spotifyDeviceId, alarm.spotifyDeviceName, resolvedSpUri, alarm)
                         if (startedDev != null) {
                             playingSpotifyDeviceId = startedDev
+                            onExternalPlaybackStarted(alarm)
                             nowPlayingTracker.startSpotify(store)
                             scheduleExternalPlaybackWatchdog(alarm, isHaSpeaker = false)
                         } else {
@@ -252,6 +316,7 @@ class AlarmService : Service() {
                             val dev = startOnSpotifyConnect(store, spCfg, "", alarm.haSpeakerName, resolvedSpUri, alarm)
                             if (dev != null) {
                                 playingSpotifyDeviceId = dev
+                                onExternalPlaybackStarted(alarm)
                                 nowPlayingTracker.startSpotify(store)
                                 ok = true
                                 scheduleExternalPlaybackWatchdog(alarm, isHaSpeaker = false)
@@ -264,6 +329,7 @@ class AlarmService : Service() {
                         ok = startOnHaSpeaker(haCfg, store.current.haCache, alarm)
                         if (ok) {
                             playingOnHaSpeaker = true
+                            onExternalPlaybackStarted(alarm)
                             nowPlayingTracker.startHaSpeaker(haCfg, alarm.haSpeakerEntityId, alarm.haSpeakerName, allowExternal = !settings.homeOnlyExternalSpeakers, ma = maArtContext())
                             scheduleExternalPlaybackWatchdog(alarm, isHaSpeaker = true)
                         }
@@ -279,6 +345,7 @@ class AlarmService : Service() {
                             val dev = startOnSpotifyConnect(store, spCfg, "", alarm.haSpeakerName, resolvedSpUri, alarm)
                             if (dev != null) {
                                 playingSpotifyDeviceId = dev
+                                onExternalPlaybackStarted(alarm)
                                 nowPlayingTracker.startSpotify(store)
                                 ok = true
                                 scheduleExternalPlaybackWatchdog(alarm, isHaSpeaker = false)
@@ -610,6 +677,7 @@ class AlarmService : Service() {
     }
 
     private fun launchPhoneSpotifyWithFallback(store: ClockStore, spCfg: SpotifyConfig, rawUri: String, alarm: Alarm) {
+        phoneSpotifyLaunched = true // has its own fallback watchdogs
         val am = getSystemService(Context.AUDIO_SERVICE) as AudioManager
         runCatching {
             if (savedMusicVolume < 0) savedMusicVolume = am.getStreamVolume(AudioManager.STREAM_MUSIC)
@@ -680,6 +748,7 @@ class AlarmService : Service() {
                     val dev = startOnSpotifyConnect(store, store.current.spotifyConfig, phoneDev.id, phoneDev.name, canonicalUri, alarm)
                     if (dev != null) {
                         playingSpotifyDeviceId = dev
+                        onExternalPlaybackStarted(alarm)
                         nowPlayingTracker.startSpotify(store)
                         Log.i(TAG, "Started Spotify directly on phone Connect device '${phoneDev.name}'")
                         onFinished(true)
@@ -1159,5 +1228,10 @@ class AlarmService : Service() {
         const val ACTION_RINGING_CLOSED = "io.github.leerumax.hassclock.RINGING_CLOSED"
         const val ACTION_SPEAKER_LABEL_UPDATED = "io.github.leerumax.hassclock.SPEAKER_LABEL_UPDATED"
         const val EXTRA_SPEAKER_LABEL = "speaker_label"
+        /** Max wait for Home Assistant to answer the skip condition before ringing anyway. */
+        private const val SKIP_CHECK_MAX_WAIT_MS = 20_000L
+        private const val SKIP_CHECK_RETRY_MS = 2_000L
+        /** Nothing audible this long after the ringing screen: ring the phone. */
+        private const val SILENCE_SAFETY_MS = 25_000L
     }
 }

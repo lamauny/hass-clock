@@ -209,6 +209,29 @@ object HaClient {
         return matchesConditionValue(st, expectedValue)
     }
 
+    /**
+     * Skip condition read once: true = the entity has one of the expected values, false = it has
+     * another value, null = unknown (Home Assistant not reachable yet, entity missing or unavailable).
+     */
+    fun readConditionMatch(config: HaConfig, entityId: String, expectedValue: String): Boolean? {
+        if (entityId.isBlank() || expectedValue.isBlank() || !config.isConfigured) return null
+        val st = getEntityState(config, entityId, allowExternal = true)?.optString("state", "") ?: return null
+        return conditionDecision(st, expectedValue)
+    }
+
+    /**
+     * Pure part of [readConditionMatch] (unit-tested): the expected value wins (even "unavailable" if
+     * that is what the user asked for); otherwise an empty / "unavailable" / "unknown" state means
+     * we do not know yet.
+     */
+    internal fun conditionDecision(actualState: String, expectedValue: String): Boolean? {
+        val st = actualState.trim()
+        if (st.isEmpty() || expectedValue.isBlank()) return null
+        if (matchesConditionValue(st, expectedValue)) return true
+        if (st.equals("unavailable", ignoreCase = true) || st.equals("unknown", ignoreCase = true)) return null
+        return false
+    }
+
     internal fun matchesConditionValue(actualState: String, expectedValue: String): Boolean {
         if (actualState.isBlank() || expectedValue.isBlank()) return false
         return expectedValue.split(",").any { token ->
