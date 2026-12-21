@@ -782,4 +782,18 @@ class HassClockTests {
         assertEquals(3, failCalls)
         assertEquals(2, failSleeps)
     }
+
+    @Test
+    fun skipConditionDecisionTreatsUnknownStatesAsNotYetKnown() {
+        // Matches / does not match
+        assertEquals(true, HaClient.conditionDecision("off", "off"))
+        assertEquals(true, HaClient.conditionDecision(" Off ", "on, off"))
+        assertEquals(false, HaClient.conditionDecision("on", "off"))
+        // Not known yet (HA starting, integration down): retried, never "do not skip" at once
+        assertNull(HaClient.conditionDecision("unavailable", "off"))
+        assertNull(HaClient.conditionDecision("unknown", "off"))
+        assertNull(HaClient.conditionDecision("", "off"))
+        // ...unless that is exactly the value the user asked for
+        assertEquals(true, HaClient.conditionDecision("unavailable", "unavailable,off"))
+    }
 }
