@@ -411,4 +411,5 @@
     <string name="settings_phone_alarm_bluetooth_hint">Wecker, Timer und Klangvorschauen auf dem Telefon laufen nur über den Bluetooth-Lautsprecher oder -Kopfhörer, der beim Klingeln verbunden ist (mit der Medienlautstärke). Ist nichts verbunden, wird nur der Telefonlautsprecher verwendet.</string>
     <string name="settings_dark">Dunkelmodus erzwingen</string>
     <string name="settings_dark_hint">App im Dunkelmodus anzeigen.</string>
+    <string name="alarm_checking_skip_condition">Home Assistant wird geprüft…</string>
 </resources>
