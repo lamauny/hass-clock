@@ -21,16 +21,15 @@ import io.github.leerumax.hassclock.compat.AudioOutputCompat
 import io.github.leerumax.hassclock.compat.Compat
 import io.github.leerumax.hassclock.data.ClockStore
 import io.github.leerumax.hassclock.util.LocaleHelper
-import kotlin.math.PI
-import kotlin.math.sin
 
 /**
  * "Keep the Bluetooth speaker awake" (Settings > Clock & alarm).
  *
  * Many Bluetooth speakers turn themselves off after a few minutes without sound, so the speaker is
- * gone when the alarm rings. While a Bluetooth output is connected, this service plays an inaudible
- * signal on it (20 Hz at -60 dBFS: below what a small speaker can reproduce, but not digital silence,
- * which some speakers ignore), so the audio link stays open and the speaker sees a signal.
+ * gone when the alarm rings. While a Bluetooth output is connected, this service plays the smallest
+ * possible signal on it (+/-1 step of 16-bit audio, about -90 dBFS, 20 Hz: not strict digital
+ * silence, which some speakers ignore), so the audio link stays open and the speaker sees a signal.
+ * (A louder -60 dBFS signal was audible as background noise on some speakers.)
  *
  * - Media usage without audio focus: Android sends it only to the Bluetooth output, it mixes with
  *   alarms and with any music, and does not pause other apps.
@@ -91,11 +90,14 @@ class BluetoothKeepAliveService : Service() {
         Log.i(TAG, "Keep-alive signal off")
     }
 
-    /** One second of a 20 Hz sine at -60 dBFS, looped forever (static buffer: no CPU work while playing). */
+    /**
+     * One second of a 20 Hz square wave at the lowest non-zero level (+/-1 of 32767, about -90 dBFS),
+     * looped forever (static buffer: no CPU work while playing).
+     */
     private fun buildTrack(): AudioTrack {
         val rate = SAMPLE_RATE
-        val amplitude = 32767.0 * 0.001 // -60 dBFS
-        val samples = ShortArray(rate) { i -> (amplitude * sin(2.0 * PI * SIGNAL_HZ * i / rate)).toInt().toShort() }
+        val halfPeriod = (rate / (2 * SIGNAL_HZ)).toInt()
+        val samples = ShortArray(rate) { i -> if ((i / halfPeriod) % 2 == 0) 1 else -1 }
         val attrs = AudioAttributes.Builder()
             .setUsage(AudioAttributes.USAGE_MEDIA)
             .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
