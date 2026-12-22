@@ -36,6 +36,7 @@ class AlarmReceiver : BroadcastReceiver() {
             "android.app.action.SCHEDULE_EXACT_ALARM_PERMISSION_STATE_CHANGED" -> {
                 AlarmScheduler.rescheduleAll(appCtx)
                 ClockWidgets.updateAll(appCtx)
+                BluetoothKeepAliveService.sync(appCtx)
             }
 
             AlarmScheduler.ACTION_PRE_ALARM -> {

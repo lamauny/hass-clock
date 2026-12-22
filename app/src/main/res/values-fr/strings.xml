@@ -419,4 +419,8 @@
     <string name="settings_dark">Mode sombre</string>
     <string name="settings_dark_hint">affiche l\'application en sombre.</string>
     <string name="alarm_checking_skip_condition">Vérification de Home Assistant…</string>
+    <string name="settings_bt_keepalive">Garder l\'enceinte Bluetooth éveillée</string>
+    <string name="settings_bt_keepalive_hint">Joue un signal inaudible sur l\'enceinte Bluetooth connectée pour qu\'elle ne s\'éteigne pas après quelques minutes de silence. Consomme un peu de batterie toute la nuit : pour un téléphone qui reste branché.</string>
+    <string name="notif_channel_bt_keepalive">Enceinte Bluetooth</string>
+    <string name="notif_bt_keepalive_text">Signal inaudible sur l\'enceinte Bluetooth tant qu\'elle est connectée</string>
 </resources>

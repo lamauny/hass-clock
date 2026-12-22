@@ -794,6 +794,8 @@ data class AppSettings(
     val darkMode: Boolean = false,
     /** Alarms played on the phone go to the Bluetooth speaker/headset connected at ring time (else the phone speaker). */
     val phoneAlarmUseBluetooth: Boolean = false,
+    /** Plays an inaudible signal on a connected Bluetooth speaker so it does not turn itself off. */
+    val keepBluetoothAwake: Boolean = false,
     val appLanguage: String = "",
     val buttonConfig: HaButtonConfig = HaButtonConfig(),
 ) {
@@ -812,6 +814,7 @@ data class AppSettings(
         put("turnOffDndOnAlarm", turnOffDndOnAlarm)
         put("darkMode", darkMode)
         put("phoneAlarmUseBluetooth", phoneAlarmUseBluetooth)
+        put("keepBluetoothAwake", keepBluetoothAwake)
         put("appLanguage", appLanguage)
         put("buttonConfig", buttonConfig.toJson())
     }
@@ -831,6 +834,7 @@ data class AppSettings(
             turnOffDndOnAlarm = o.optBoolean("turnOffDndOnAlarm", true),
             darkMode = o.optBoolean("darkMode", false),
             phoneAlarmUseBluetooth = o.optBoolean("phoneAlarmUseBluetooth", false),
+            keepBluetoothAwake = o.optBoolean("keepBluetoothAwake", false),
             appLanguage = o.optString("appLanguage", ""),
             buttonConfig = HaButtonConfig.fromJson(o.optJSONObject("buttonConfig")),
         )
