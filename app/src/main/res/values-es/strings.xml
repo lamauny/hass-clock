@@ -419,4 +419,8 @@
     <string name="settings_dark">Forzar modo oscuro</string>
     <string name="settings_dark_hint">muestra la app en modo oscuro.</string>
     <string name="alarm_checking_skip_condition">Comprobando Home Assistant…</string>
+    <string name="settings_bt_keepalive">Mantener despierto el altavoz Bluetooth</string>
+    <string name="settings_bt_keepalive_hint">Reproduce una señal inaudible en el altavoz Bluetooth conectado para que no se apague tras unos minutos de silencio. Gasta algo de batería toda la noche: para un teléfono que se queda enchufado.</string>
+    <string name="notif_channel_bt_keepalive">Altavoz Bluetooth</string>
+    <string name="notif_bt_keepalive_text">Señal inaudible en el altavoz Bluetooth mientras está conectado</string>
 </resources>

@@ -30,6 +30,7 @@ import androidx.compose.ui.unit.dp
 import io.github.leerumax.hassclock.BuildConfig
 import io.github.leerumax.hassclock.R
 import io.github.leerumax.hassclock.alarm.AlarmScheduler
+import io.github.leerumax.hassclock.alarm.BluetoothKeepAliveService
 import io.github.leerumax.hassclock.data.BackupManager
 import io.github.leerumax.hassclock.data.ClockState
 import io.github.leerumax.hassclock.data.ClockStore
@@ -850,6 +851,16 @@ fun SettingsDialog(
                         subtitle = stringResource(R.string.settings_phone_alarm_bluetooth_hint),
                         checked = state.settings.phoneAlarmUseBluetooth,
                         onCheckedChange = { on -> store.updateSettings { it.copy(phoneAlarmUseBluetooth = on) } },
+                    )
+                    HorizontalDivider(modifier = Modifier.padding(vertical = 10.dp), color = MaterialTheme.colorScheme.outline)
+                    HaSwitchRow(
+                        title = stringResource(R.string.settings_bt_keepalive),
+                        subtitle = stringResource(R.string.settings_bt_keepalive_hint),
+                        checked = state.settings.keepBluetoothAwake,
+                        onCheckedChange = { on ->
+                            store.updateSettings { it.copy(keepBluetoothAwake = on) }
+                            BluetoothKeepAliveService.sync(ctx)
+                        },
                     )
                     HorizontalDivider(modifier = Modifier.padding(vertical = 10.dp), color = MaterialTheme.colorScheme.outline)
                     val dtName = state.haCache.dateTimeEntities

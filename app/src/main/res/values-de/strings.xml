@@ -412,4 +412,8 @@
     <string name="settings_dark">Dunkelmodus erzwingen</string>
     <string name="settings_dark_hint">App im Dunkelmodus anzeigen.</string>
     <string name="alarm_checking_skip_condition">Home Assistant wird geprüft…</string>
+    <string name="settings_bt_keepalive">Bluetooth-Lautsprecher wach halten</string>
+    <string name="settings_bt_keepalive_hint">Spielt ein unhörbares Signal auf dem verbundenen Bluetooth-Lautsprecher ab, damit er sich nicht nach einigen Minuten Stille ausschaltet. Verbraucht die ganze Nacht etwas Akku: für ein Telefon, das am Ladegerät bleibt.</string>
+    <string name="notif_channel_bt_keepalive">Bluetooth-Lautsprecher</string>
+    <string name="notif_bt_keepalive_text">Unhörbares Signal auf dem Bluetooth-Lautsprecher, solange er verbunden ist</string>
 </resources>

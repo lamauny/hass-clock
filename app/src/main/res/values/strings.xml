@@ -414,4 +414,8 @@
     <string name="settings_dark">Dark mode</string>
     <string name="settings_dark_hint">show the app in dark mode.</string>
     <string name="alarm_checking_skip_condition">Checking Home Assistant…</string>
+    <string name="settings_bt_keepalive">Keep the Bluetooth speaker awake</string>
+    <string name="settings_bt_keepalive_hint">Plays an inaudible signal on the connected Bluetooth speaker so it does not turn itself off after a few minutes of silence. Uses some battery all night: for a phone that stays plugged in.</string>
+    <string name="notif_channel_bt_keepalive">Bluetooth speaker</string>
+    <string name="notif_bt_keepalive_text">Inaudible signal on the Bluetooth speaker while it is connected</string>
 </resources>

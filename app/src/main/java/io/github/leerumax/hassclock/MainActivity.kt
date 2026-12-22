@@ -27,6 +27,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.leerumax.hassclock.alarm.AlarmScheduler
+import io.github.leerumax.hassclock.alarm.BluetoothKeepAliveService
 import io.github.leerumax.hassclock.alarm.TimerService
 import io.github.leerumax.hassclock.data.ClockStore
 import io.github.leerumax.hassclock.ha.HaClient
@@ -74,6 +75,7 @@ class MainActivity : ComponentActivity() {
         handleIncomingIntent(intent)
         AlarmScheduler.rescheduleAll(this)
         ClockWidgets.updateAll(this)
+        BluetoothKeepAliveService.sync(this)
 
         setContent {
             val dark = rememberAppDarkTheme()

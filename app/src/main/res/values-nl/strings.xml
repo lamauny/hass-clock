@@ -412,4 +412,8 @@
     <string name="settings_dark">Donkere modus</string>
     <string name="settings_dark_hint">toon de app in donkere modus.</string>
     <string name="alarm_checking_skip_condition">Home Assistant controleren…</string>
+    <string name="settings_bt_keepalive">Bluetooth-speaker wakker houden</string>
+    <string name="settings_bt_keepalive_hint">Speelt een onhoorbaar signaal af op de verbonden Bluetooth-speaker zodat die niet na een paar minuten stilte uitschakelt. Kost de hele nacht wat batterij: voor een telefoon die aan de lader blijft.</string>
+    <string name="notif_channel_bt_keepalive">Bluetooth-speaker</string>
+    <string name="notif_bt_keepalive_text">Onhoorbaar signaal op de Bluetooth-speaker zolang die verbonden is</string>
 </resources>
